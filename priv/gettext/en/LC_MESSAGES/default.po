@@ -3992,21 +3992,6 @@ msgstr ""
 msgid "This course library is empty. Pin templates from the main library first."
 msgstr ""
 
-#: lib/athena_web/components/block_components.ex:1742
-#, elixir-autogen, elixir-format
-msgid "1. Setup SQL / Schema & Seed (Hidden from students)"
-msgstr ""
-
-#: lib/athena_web/components/block_components.ex:1769
-#, elixir-autogen, elixir-format
-msgid "2. Reference Solution SQL"
-msgstr ""
-
-#: lib/athena_web/components/block_components.ex:1796
-#, elixir-autogen, elixir-format
-msgid "3. Verification Check SQL (Must return 'OK' on success)"
-msgstr ""
-
 #: lib/athena/learning/enrollments.ex:260
 #, elixir-autogen, elixir-format
 msgid "Cannot individually enroll a student into a Competition course."
@@ -11310,3 +11295,24 @@ msgstr "No languages are ready yet."
 
 msgid "Shared Test Cases"
 msgstr "Shared Test Cases"
+
+msgid "Setup"
+msgstr "Setup"
+
+msgid "Solution"
+msgstr "Solution"
+
+msgid "Check"
+msgstr "Check"
+
+msgid "SQL editors"
+msgstr "SQL editors"
+
+msgid "Setup SQL creates the schema and seeds the data. Hidden from students."
+msgstr "Setup SQL creates the schema and seeds the data. Hidden from students."
+
+msgid "Reference Solution SQL"
+msgstr "Reference Solution SQL"
+
+msgid "Verification SQL must return 'OK' on success."
+msgstr "Verification SQL must return 'OK' on success."

@@ -53,28 +53,26 @@ defmodule Athena.Content.Multicode do
     variants = get_field(changeset, :languages) || %{}
 
     Enum.reduce(variants, changeset, fn {language, attrs}, changeset ->
-      cond do
-        language not in language_ids() or not is_map(attrs) ->
-          add_error(changeset, :languages, "contains an unsupported programming language")
-
-        true ->
-          cs =
-            CodeChallenge.changeset(
-              %CodeChallenge{},
-              Map.put(Map.take(attrs, @variant_fields), "language", language)
-            )
-
-          if cs.valid? do
-            update_change_or_put(
-              changeset,
-              language,
-              Map.take(encode_changes(cs), @variant_fields)
-            )
-          else
-            add_error(changeset, :languages, "#{language}: invalid code settings or test cases")
-          end
+      if language in language_ids() and is_map(attrs) do
+        validate_variant(changeset, language, attrs)
+      else
+        add_error(changeset, :languages, "contains an unsupported programming language")
       end
     end)
+  end
+
+  defp validate_variant(changeset, language, attrs) do
+    cs =
+      CodeChallenge.changeset(
+        %CodeChallenge{},
+        Map.put(Map.take(attrs, @variant_fields), "language", language)
+      )
+
+    if cs.valid? do
+      update_change_or_put(changeset, language, Map.take(encode_changes(cs), @variant_fields))
+    else
+      add_error(changeset, :languages, "#{language}: invalid code settings")
+    end
   end
 
   defp validate_shared_cases(changeset) do
@@ -217,33 +215,41 @@ defmodule Athena.Content.Multicode do
   def project(block, _, _), do: block
 
   def answer(block, params, existing, select? \\ false) do
-    existing = existing || %{}
-    existing = if is_struct(existing), do: existing.content || %{}, else: existing
-
-    language =
-      get_in(params, ["answer", "language"]) || params["language"] || existing["language"] ||
-        selected(block.content)
-
+    existing = draft_content(existing)
+    previous = existing["language"]
+    language = answer_language_param(params) || previous || selected(block.content)
     code = get_in(params, ["answer", "code"]) || params["code"] || ""
-    drafts = existing["language_drafts"] || %{}
+    {active, drafts} = update_language_drafts(block, existing, language, code, select?)
 
-    drafts =
-      if existing["language"],
-        do: Map.put(drafts, existing["language"], existing["code"] || ""),
-        else: drafts
+    code =
+      Map.get_lazy(drafts, active, fn -> variant(block.content, active)["initial_code"] || "" end)
 
-    drafts =
-      if select? do
-        previous = existing["language"] || selected(block.content)
-        if previous, do: Map.put(drafts, previous, code), else: drafts
-      else
-        Map.put(drafts, language, code)
-      end
-
-    active = if select?, do: language, else: existing["language"] || language
-    code = Map.get(drafts, active, variant(block.content, active)["initial_code"] || "")
     %{"type" => "multicode", "language" => active, "code" => code, "language_drafts" => drafts}
   end
+
+  defp draft_content(content) when content in [nil, false], do: %{}
+  defp draft_content(%{__struct__: _, content: content}), do: content || %{}
+  defp draft_content(content), do: content
+
+  defp answer_language_param(params),
+    do: get_in(params, ["answer", "language"]) || params["language"]
+
+  defp update_language_drafts(block, existing, language, code, select?) do
+    previous = existing["language"]
+    drafts = existing["language_drafts"] || %{}
+    drafts = put_language_draft(drafts, previous, existing["code"] || "")
+
+    if select? do
+      {language, put_language_draft(drafts, previous || selected(block.content), code)}
+    else
+      {previous || language, Map.put(drafts, language, code)}
+    end
+  end
+
+  defp put_language_draft(drafts, language, code) when language not in [nil, false],
+    do: Map.put(drafts, language, code)
+
+  defp put_language_draft(drafts, _language, _code), do: drafts
 
   def available?(content, language) do
     ready?(language, get_in(content, ["languages", language]), shared_test_cases(content))

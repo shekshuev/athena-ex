@@ -116,69 +116,19 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
   end
 
   def handle_event("run_code", %{"block_id" => block_id}, socket) do
-    block = socket.assigns.block
-    projected = Content.multicode_project(block, socket.assigns.draft)
-
-    code =
-      extract_code_from_draft(
-        socket.assigns.draft || %{"code" => projected.content["initial_code"] || ""}
-      )
-
-    cond do
-      is_nil(block) or block.id != block_id ->
-        {:noreply, socket}
-
-      String.trim(code) == "" ->
-        {:noreply, put_flash(socket, :error, gettext("Please write some code first!"))}
-
-      not Execution.runner_available?(projected.content["language"]) ->
-        {:noreply, put_flash(socket, :error, gettext("Runner node is not connected!"))}
-
-      true ->
-        case Learning.test_code(socket.assigns.current_user, block, code,
-               language: projected.content["language"]
-             ) do
-          {:ok, _draft} ->
-            {:noreply, socket}
-
-          {:error, _} ->
-            {:noreply, put_flash(socket, :error, gettext("Failed to enqueue code execution."))}
-        end
+    case socket.assigns.block do
+      %{id: ^block_id} = block -> run_challenge_code(socket, block)
+      _ -> {:noreply, socket}
     end
   end
 
   def handle_event("submit_code", params, socket) do
     block = socket.assigns.block
-    code = get_in(params, ["answer", "code"]) || ""
-
-    language =
-      if block && block.type == :multicode,
-        do: get_in(params, ["answer", "language"]),
-        else: block && block.content["language"]
+    language = submission_language(block, params)
 
     if block && Content.code_submission_language_available?(block.id, language) &&
          Execution.runner_available?(language) do
-      sub_attrs = %{
-        "block_id" => block.id,
-        "cohort_id" => nil,
-        "status" => :pending,
-        "content" => %{
-          "type" => block.type,
-          "code" => code,
-          "language" => language
-        }
-      }
-
-      sub_attrs =
-        if block.type == :multicode do
-          answer =
-            Content.multicode_answer(block, params, socket.assigns.draft)
-            |> Map.merge(sub_attrs["content"])
-
-          Map.put(sub_attrs, "content", answer)
-        else
-          sub_attrs
-        end
+      sub_attrs = code_submission_attrs(block, params, socket.assigns.draft, language)
 
       case Learning.create_submission(socket.assigns.current_user, sub_attrs) do
         {:ok, submission} -> {:noreply, assign(socket, :submission, submission)}
@@ -276,6 +226,56 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
+
+  defp run_challenge_code(socket, block) do
+    projected = Content.multicode_project(block, socket.assigns.draft)
+    language = projected.content["language"]
+
+    code =
+      extract_code_from_draft(
+        socket.assigns.draft || %{"code" => projected.content["initial_code"] || ""}
+      )
+
+    cond do
+      String.trim(code) == "" ->
+        {:noreply, put_flash(socket, :error, gettext("Please write some code first!"))}
+
+      not Execution.runner_available?(language) ->
+        {:noreply, put_flash(socket, :error, gettext("Runner node is not connected!"))}
+
+      true ->
+        case Learning.test_code(socket.assigns.current_user, block, code, language: language) do
+          {:ok, _draft} ->
+            {:noreply, socket}
+
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, gettext("Failed to enqueue code execution."))}
+        end
+    end
+  end
+
+  defp submission_language(%{type: :multicode}, params),
+    do: get_in(params, ["answer", "language"])
+
+  defp submission_language(%{content: content}, _params), do: content["language"]
+  defp submission_language(nil, _params), do: nil
+
+  defp code_submission_attrs(block, params, draft, language) do
+    content = %{
+      "type" => block.type,
+      "code" => get_in(params, ["answer", "code"]) || "",
+      "language" => language
+    }
+
+    content =
+      if block.type == :multicode do
+        block |> Content.multicode_answer(params, draft) |> Map.merge(content)
+      else
+        content
+      end
+
+    %{"block_id" => block.id, "cohort_id" => nil, "status" => :pending, "content" => content}
+  end
 
   defp maybe_complete(socket, block, submission) do
     if not socket.assigns.solved? and Learning.block_solved?(block, submission) do

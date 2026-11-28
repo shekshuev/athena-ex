@@ -316,7 +316,7 @@ defmodule AthenaWeb.StudioLive.Builder.CanvasComponent do
         phx-value-after_id={@after_id}
         class="btn btn-outline rounded-sm bg-base-100 border-base-200 hover:border-primary flex-col h-auto py-4 gap-2 font-bold"
       >
-        <.icon name="hero-code-bracket-square" class="size-6 opacity-70" />
+        <.icon name="hero-code-bracket" class="size-6 opacity-70" />
         <span>{gettext("Multicode")}</span>
       </.button>
 
@@ -448,7 +448,7 @@ defmodule AthenaWeb.StudioLive.Builder.CanvasComponent do
         title={gettext("Multicode")}
         class="btn btn-sm btn-ghost btn-square rounded-sm hover:text-primary"
       >
-        <.icon name="hero-code-bracket-square" class="size-5" />
+        <.icon name="hero-code-bracket" class="size-5" />
       </.button>
 
       <.button

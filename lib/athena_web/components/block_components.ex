@@ -10,6 +10,7 @@ defmodule AthenaWeb.BlockComponents do
   use AthenaWeb, :html
 
   alias Athena.Execution
+  alias Phoenix.LiveView.JS
 
   attr :language, :string, required: true
   attr :memory_limit, :integer, default: 65_536
@@ -447,51 +448,55 @@ defmodule AthenaWeb.BlockComponents do
     """
   end
 
-  defp render_code(assigns) do
-    multicode = if assigns.block.type == :multicode, do: assigns.block
-
+  defp prepare_code_editor(%{block: %{type: :multicode} = block} = assigns) do
     answer =
-      assigns.draft || Map.get(assigns[:answers] || %{}, assigns.block.id) || assigns[:submission]
-
-    assigns = assign(assigns, :multicode, multicode)
+      assigns.draft || Map.get(assigns[:answers] || %{}, block.id) || assigns[:submission]
 
     assigns =
-      if multicode,
-        do:
-          assign(
-            assigns,
-            :block,
-            Athena.Content.multicode_project(multicode, answer, assigns.mode == :edit)
-          ),
-        else: assigns
+      assign(assigns,
+        multicode: block,
+        block: Athena.Content.multicode_project(block, answer, assigns.mode == :edit)
+      )
 
-    assigns =
-      if multicode && assigns.mode != :edit do
-        selected = assigns.block.content["language"]
+    if assigns.mode == :edit, do: assigns, else: select_editor_answer(assigns, answer)
+  end
 
-        content =
-          case answer do
-            %{content: content} -> content
-            content when is_map(content) -> content
-            _ -> %{}
-          end
+  defp prepare_code_editor(assigns), do: assign(assigns, :multicode, nil)
 
-        content =
-          if content["language"] == selected,
-            do: content,
-            else: %{"code" => assigns.block.content["initial_code"]}
+  defp select_editor_answer(assigns, answer) do
+    selected = assigns.block.content["language"]
 
-        submission =
-          if assigns[:submission] && assigns.submission.content["language"] == selected,
-            do: assigns.submission
-
-        assigns
-        |> assign(:draft, content)
-        |> assign(:answers, %{})
-        |> assign(:submission, submission)
-      else
-        assigns
+    content =
+      case answer do
+        %{content: content} -> content
+        content when is_map(content) -> content
+        _ -> %{}
       end
+
+    draft =
+      if content["language"] == selected,
+        do: content,
+        else: %{"code" => assigns.block.content["initial_code"]}
+
+    submission =
+      case assigns[:submission] do
+        %{content: %{"language" => ^selected}} = submission -> submission
+        _ -> nil
+      end
+
+    assign(assigns, draft: draft, answers: %{}, submission: submission)
+  end
+
+  defp code_input_id(%{multicode: nil, block: block}, _language), do: "code-input-#{block.id}"
+  defp code_input_id(%{block: block}, language), do: "code-input-#{block.id}-#{language}"
+
+  defp code_processing?(assigns) do
+    !!((assigns.submission && assigns.submission.status in [:pending, :processing]) ||
+         (assigns.draft && assigns.draft["processing"]))
+  end
+
+  defp render_code(assigns) do
+    assigns = prepare_code_editor(assigns)
 
     code =
       compute_code_for_mode(
@@ -504,9 +509,7 @@ defmodule AthenaWeb.BlockComponents do
 
     lang = assigns.block.content["language"] || Execution.default_language()
 
-    is_processing =
-      !!((assigns.submission && assigns.submission.status in [:pending, :processing]) ||
-           (assigns.draft && assigns.draft["processing"]))
+    is_processing = code_processing?(assigns)
 
     readonly = !!(assigns.mode not in [:edit, :play] or is_processing)
 
@@ -518,10 +521,7 @@ defmodule AthenaWeb.BlockComponents do
     assigns =
       assigns
       |> assign(:code, code)
-      |> assign(
-        :code_input_id,
-        "code-input-#{assigns.block.id}#{if multicode, do: "-" <> lang, else: ""}"
-      )
+      |> assign(:code_input_id, code_input_id(assigns, lang))
       |> assign(:cm_lang, Execution.cm_lang(lang))
       |> assign(:readonly, readonly)
       |> assign(:execution_results, execution_results)
@@ -2020,88 +2020,7 @@ defmodule AthenaWeb.BlockComponents do
             <input type="hidden" name="block[id]" value={@block.id} />
 
             <%= if @block.content["language"] == "sql" do %>
-              <% mode = @block.content["evaluation_mode"] || "query_result" %>
-
-              <div class="mb-6 relative">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("1. Setup SQL / Schema & Seed (Hidden from students)")}
-                  </span>
-                </label>
-                <input
-                  type="hidden"
-                  id={"setup-sql-input-#{@block.id}"}
-                  name="block[content][setup_sql]"
-                  value={@block.content["setup_sql"]}
-                />
-                <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
-                  <div
-                    id={"setup-sql-editor-#{@block.id}"}
-                    phx-hook="CodeEditor"
-                    data-language="sql"
-                    data-readonly="false"
-                    data-code={@block.content["setup_sql"] || ""}
-                    data-input-id={"setup-sql-input-#{@block.id}"}
-                    phx-update="ignore"
-                    class="w-full text-sm font-mono outline-none"
-                  >
-                  </div>
-                </div>
-              </div>
-
-              <div class="mb-6 relative">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("2. Reference Solution SQL")}
-                  </span>
-                </label>
-                <input
-                  type="hidden"
-                  id={"solution-sql-input-#{@block.id}"}
-                  name="block[content][solution_code]"
-                  value={@block.content["solution_code"]}
-                />
-                <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
-                  <div
-                    id={"solution-sql-editor-#{@block.id}"}
-                    phx-hook="CodeEditor"
-                    data-language="sql"
-                    data-readonly="false"
-                    data-code={@block.content["solution_code"] || ""}
-                    data-input-id={"solution-sql-input-#{@block.id}"}
-                    phx-update="ignore"
-                    class="w-full text-sm font-mono outline-none"
-                  >
-                  </div>
-                </div>
-              </div>
-
-              <div :if={mode == "state_verification"} class="mb-6 relative">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("3. Verification Check SQL (Must return 'OK' on success)")}
-                  </span>
-                </label>
-                <input
-                  type="hidden"
-                  id={"check-sql-input-#{@block.id}"}
-                  name="block[content][check_sql]"
-                  value={@block.content["check_sql"]}
-                />
-                <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
-                  <div
-                    id={"check-sql-editor-#{@block.id}"}
-                    phx-hook="CodeEditor"
-                    data-language="sql"
-                    data-readonly="false"
-                    data-code={@block.content["check_sql"] || ""}
-                    data-input-id={"check-sql-input-#{@block.id}"}
-                    phx-update="ignore"
-                    class="w-full text-sm font-mono outline-none"
-                  >
-                  </div>
-                </div>
-              </div>
+              <.sql_editor_tabs block={@block} />
             <% else %>
               <div class="mb-6 relative">
                 <input
@@ -2153,6 +2072,93 @@ defmodule AthenaWeb.BlockComponents do
           </form>
         </div>
       <% end %>
+    </div>
+    """
+  end
+
+  attr :block, :map, required: true
+
+  defp sql_editor_tabs(assigns) do
+    state_verification? = assigns.block.content["evaluation_mode"] == "state_verification"
+
+    editors = [
+      {:setup, "setup_sql", gettext("Setup"),
+       gettext("Setup SQL creates the schema and seeds the data. Hidden from students.")},
+      {:solution, "solution_code", gettext("Solution"), gettext("Reference Solution SQL")}
+    ]
+
+    editors =
+      if state_verification? do
+        editors ++
+          [
+            {:check, "check_sql", gettext("Check"),
+             gettext("Verification SQL must return 'OK' on success.")}
+          ]
+      else
+        editors
+      end
+
+    assigns =
+      assign(assigns,
+        editors: editors,
+        tabs_id: "sql-editor-tabs-#{assigns.block.id}-#{assigns.block.content["evaluation_mode"]}"
+      )
+
+    ~H"""
+    <div id={@tabs_id}>
+      <div role="tablist" aria-label={gettext("SQL editors")} class="tabs tabs-border mb-3">
+        <button
+          :for={{key, _, label, _} <- @editors}
+          id={"#{@tabs_id}-tab-#{key}"}
+          type="button"
+          role="tab"
+          aria-selected={to_string(key == :setup)}
+          aria-controls={"#{@tabs_id}-panel-#{key}"}
+          class="tab"
+          phx-click={
+            JS.set_attribute({"aria-selected", "false"},
+              to: "##{@tabs_id} [role=tab]"
+            )
+            |> JS.set_attribute({"aria-selected", "true"})
+            |> JS.set_attribute({"hidden", ""},
+              to: "##{@tabs_id} [role=tabpanel]"
+            )
+            |> JS.remove_attribute("hidden", to: "##{@tabs_id}-panel-#{key}")
+          }
+        >
+          {label}
+        </button>
+      </div>
+
+      <div
+        :for={{key, field, _, description} <- @editors}
+        id={"#{@tabs_id}-panel-#{key}"}
+        role="tabpanel"
+        aria-labelledby={"#{@tabs_id}-tab-#{key}"}
+        hidden={key != :setup}
+        class="mb-6"
+      >
+        <p class="mb-2 text-xs text-base-content/70">{description}</p>
+        <input
+          type="hidden"
+          id={"#{key}-sql-input-#{@block.id}"}
+          name={"block[content][#{field}]"}
+          value={@block.content[field]}
+        />
+        <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
+          <div
+            id={"#{key}-sql-editor-#{@block.id}"}
+            phx-hook="CodeEditor"
+            data-language="sql"
+            data-readonly="false"
+            data-code={@block.content[field] || ""}
+            data-input-id={"#{key}-sql-input-#{@block.id}"}
+            phx-update="ignore"
+            class="w-full text-sm font-mono outline-none"
+          >
+          </div>
+        </div>
+      </div>
     </div>
     """
   end

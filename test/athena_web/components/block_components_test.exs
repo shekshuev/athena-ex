@@ -405,12 +405,13 @@ defmodule AthenaWeb.BlockComponentsTest do
         """)
 
       assert html =~ "Sandbox Configuration"
-      assert html =~ "1. Setup SQL / Schema &amp; Seed"
-      assert html =~ "2. Reference Solution SQL"
+      assert html =~ "Setup SQL creates the schema and seeds the data."
+      assert html =~ "Reference Solution SQL"
       assert html =~ ~s(id="setup-sql-editor-#{block.id}")
       assert html =~ ~s(id="solution-sql-editor-#{block.id}")
       assert html =~ "CREATE TABLE users (id INT);"
       assert html =~ "SELECT * FROM users;"
+      refute html =~ ~s(id="sql-editor-tabs-#{block.id}-query_result-tab-check")
       refute html =~ "Test Cases"
     end
 
@@ -425,10 +426,14 @@ defmodule AthenaWeb.BlockComponentsTest do
         """)
 
       assert html =~ "Sandbox Configuration"
-      assert html =~ "1. Setup SQL / Schema &amp; Seed"
-      assert html =~ "3. Verification Check SQL"
+      assert html =~ "Setup SQL creates the schema and seeds the data."
+      assert html =~ "Verification SQL must return"
       assert html =~ ~s(id="setup-sql-editor-#{block.id}")
       assert html =~ ~s(id="check-sql-editor-#{block.id}")
+
+      assert html =~
+               ~s(aria-controls="sql-editor-tabs-#{block.id}-state_verification-panel-check")
+
       assert html =~ "CREATE TABLE users (id INT, active BOOL);"
       refute html =~ "Test Cases"
     end

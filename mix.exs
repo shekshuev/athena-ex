@@ -137,7 +137,13 @@ defmodule Athena.MixProject do
         "esbuild athena --minify",
         "phx.digest"
       ],
-      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"],
+      precommit: [
+        "compile --warnings-as-errors",
+        "deps.unlock --unused",
+        "format",
+        "credo",
+        "test"
+      ],
       check: [
         "format",
         "credo",

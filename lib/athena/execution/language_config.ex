@@ -245,15 +245,13 @@ defmodule Athena.Execution.LanguageConfig do
   defp display_command(nil), do: nil
 
   defp display_command(args) do
-    args
-    |> Enum.map(
-      &(&1
-        |> String.replace("{node_types}", "<Node types>")
-        |> String.replace("{swift_runtime}", "<Swift runtime>")
-        |> String.replace("{gcc}", "gcc")
-        |> String.replace("{csc}", "<SDK>/Roslyn/bincore/csc.dll"))
-    )
-    |> Enum.join(" ")
+    Enum.map_join(args, " ", fn arg ->
+      arg
+      |> String.replace("{node_types}", "<Node types>")
+      |> String.replace("{swift_runtime}", "<Swift runtime>")
+      |> String.replace("{gcc}", "gcc")
+      |> String.replace("{csc}", "<SDK>/Roslyn/bincore/csc.dll")
+    end)
   end
 
   # {backend language identifier, CodeMirror mode, display label}

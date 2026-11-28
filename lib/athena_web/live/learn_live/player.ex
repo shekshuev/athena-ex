@@ -1065,14 +1065,7 @@ defmodule AthenaWeb.LearnLive.Player do
     team_id = socket.assigns.team_id
     block = Enum.find(socket.assigns.blocks, &(&1.id == block_id))
 
-    existing_draft =
-      Map.get(socket.assigns.drafts || %{}, block_id) ||
-        if block && block.type == :multicode do
-          submission = Map.get(socket.assigns.submissions || %{}, block_id)
-          if submission, do: submission.content
-        end || %{}
-
-    content = build_draft_content(block, params, existing_draft)
+    content = build_draft_content(block, params, existing_draft(socket.assigns, block, block_id))
 
     opts =
       Keyword.put(
@@ -2345,6 +2338,19 @@ defmodule AthenaWeb.LearnLive.Player do
     last_block = List.last(visible_blocks)
     last_block == nil or (!gate?(last_block) or last_block.id in completed_ids)
   end
+
+  defp existing_draft(assigns, block, id) do
+    Map.get(assigns.drafts || %{}, id) || multicode_submission_content(assigns, block) || %{}
+  end
+
+  defp multicode_submission_content(assigns, %{type: :multicode, id: id}) do
+    case Map.get(assigns.submissions || %{}, id) do
+      nil -> nil
+      submission -> submission.content
+    end
+  end
+
+  defp multicode_submission_content(_assigns, _block), do: nil
 
   @doc false
   defp build_draft_content(block, params, existing_draft) do
