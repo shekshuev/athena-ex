@@ -3997,21 +3997,6 @@ msgstr "Управлять библиотекой курса"
 msgid "This course library is empty. Pin templates from the main library first."
 msgstr "Библиотека курса пуста. Сначала закрепите шаблоны из основной библиотеки."
 
-#: lib/athena_web/components/block_components.ex:1774
-#, elixir-autogen, elixir-format
-msgid "1. Setup SQL / Schema & Seed (Hidden from students)"
-msgstr "1. Настройка БД и данных (схема, таблицы и пр., скрыто от обучающихся)"
-
-#: lib/athena_web/components/block_components.ex:1801
-#, elixir-autogen, elixir-format
-msgid "2. Reference Solution SQL"
-msgstr "2. Решение"
-
-#: lib/athena_web/components/block_components.ex:1828
-#, elixir-autogen, elixir-format
-msgid "3. Verification Check SQL (Must return 'OK' on success)"
-msgstr "3. Скрипт проверки (в случае успеха должен вернуть строку 'OK')"
-
 #: lib/athena/learning/enrollments.ex:260
 #, elixir-autogen, elixir-format
 msgid "Cannot individually enroll a student into a Competition course."
@@ -11612,3 +11597,51 @@ msgstr "СУБД"
 #, elixir-autogen, elixir-format
 msgid "SQL Error"
 msgstr "Ошибка SQL"
+
+msgid "Configured runner image"
+msgstr "Конфигурация образа раннера"
+
+msgid "Source file"
+msgstr "Исходный файл"
+
+msgid "Compilation"
+msgstr "Компиляция"
+
+msgid "Run command"
+msgstr "Команда запуска"
+
+msgid "Compilation budget: %{seconds} s CPU · %{memory} MiB"
+msgstr "Лимит компиляции: %{seconds} с CPU · %{memory} МиБ"
+
+msgid "Multicode"
+msgstr "Код на разных языках"
+
+msgid "Add language"
+msgstr "Добавить язык"
+
+msgid "No languages are ready yet."
+msgstr "Пока нет готовых языков."
+
+msgid "Shared Test Cases"
+msgstr "Общие тесты для всех языков"
+
+msgid "Setup"
+msgstr "Подготовка"
+
+msgid "Solution"
+msgstr "Решение"
+
+msgid "Check"
+msgstr "Проверка"
+
+msgid "SQL editors"
+msgstr "Редакторы SQL"
+
+msgid "Setup SQL creates the schema and seeds the data. Hidden from students."
+msgstr "Этот SQL создаёт схему и заполняет таблицы данными. Код скрыт от обучающихся."
+
+msgid "Reference Solution SQL"
+msgstr "Эталонное решение на SQL"
+
+msgid "Verification SQL must return 'OK' on success."
+msgstr "При успешной проверке этот SQL должен вернуть строку 'OK'."

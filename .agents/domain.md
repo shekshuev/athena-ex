@@ -22,3 +22,22 @@ Use [architecture.md](architecture.md) for ownership and [security.md](security.
 ## Media upload settings
 
 Keep general file extensions and per-file limits centralized in `Athena.Media.Config`: attachments, assignments and personal files share formats and a 2 GiB limit; videos use the same size limit with video extensions. Keep image/avatar and parser-based import limits specific to their purpose. Normalize missing browser MIME types in Media metadata validation before requiring the field.
+
+
+## Multicode blocks
+
+Content owns the shared prompt and test cases, and a language-keyed map of code
+variants with their own starter code, reference solution, time limit and memory
+limit. SQL is excluded. A student language requires a nonblank reference solution
+and a nonempty shared suite that passes CodeChallenge validation. Authoring can
+retain unfinished variants and test rows.
+
+For older blocks with per-language tests, use the active author's suite if valid,
+then the first valid suite in language order. Save the chosen suite at block level
+on the next write, including when the author changes tabs.
+
+Keep the submitted language explicit and validate it against persisted content or
+the exam question snapshot before execution. Reuse CodeChallenge, the existing
+execution workers and Verifier; do not add a separate grading engine. Student
+drafts preserve each language independently, and a delayed autosave must not
+change the selected language. Never backfill or rewrite existing code blocks.

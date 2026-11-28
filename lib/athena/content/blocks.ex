@@ -128,6 +128,26 @@ defmodule Athena.Content.Blocks do
     end
   end
 
+  @doc "Checks a multicode submission language without loading unrelated block content."
+  def code_submission_language_available?(id, language) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} ->
+        language = if is_binary(language), do: language, else: ""
+
+        content =
+          Repo.one(
+            from b in Block,
+              where: b.id == ^id and b.type == :multicode,
+              select: fragment("? - ARRAY['body', 'render_prompt_as_image']", b.content)
+          )
+
+        is_nil(content) or Athena.Content.Multicode.available?(content, language)
+
+      :error ->
+        true
+    end
+  end
+
   @doc """
   Like `get_block/1`, but without the heavy `content` and `search_text`
   columns - for callers that only need the block's type,

@@ -10,6 +10,48 @@ defmodule AthenaWeb.BlockComponents do
   use AthenaWeb, :html
 
   alias Athena.Execution
+  alias Phoenix.LiveView.JS
+
+  attr :language, :string, required: true
+  attr :memory_limit, :integer, default: 65_536
+
+  def language_runtime_info(assigns) do
+    assigns =
+      assign(assigns, :runtime, Execution.runtime_info(assigns.language, assigns.memory_limit))
+
+    ~H"""
+    <section
+      :if={@runtime}
+      class="rounded-lg border border-base-300 bg-base-200/40 p-3 space-y-3 text-xs"
+    >
+      <div class="flex items-start gap-2">
+        <.icon name="hero-command-line" class="size-4 shrink-0 text-primary mt-0.5" />
+        <div class="min-w-0">
+          <p class="font-semibold break-words">{@runtime.version}</p>
+          <p class="text-base-content/55 mt-1">{gettext("Configured runner image")}</p>
+        </div>
+      </div>
+      <dl class="space-y-3">
+        <div>
+          <dt class="text-base-content/60 mb-1">{gettext("Source file")}</dt>
+          <dd class="font-mono">{@runtime.source}</dd>
+        </div>
+        <div :if={@runtime.compile}>
+          <dt class="text-base-content/60 mb-1">{gettext("Compilation")}</dt>
+          <dd class="font-mono whitespace-pre-wrap break-all rounded bg-base-300/40 p-2 leading-relaxed">
+            {@runtime.compile}
+          </dd>
+        </div>
+        <div>
+          <dt class="text-base-content/60 mb-1">{gettext("Run command")}</dt>
+          <dd class="font-mono whitespace-pre-wrap break-all rounded bg-base-300/40 p-2 leading-relaxed">
+            {@runtime.run}
+          </dd>
+        </div>
+      </dl>
+    </section>
+    """
+  end
 
   @doc """
     Main entry point for rendering any block.
@@ -54,7 +96,7 @@ defmodule AthenaWeb.BlockComponents do
           <.render_video block={@block} mode={@mode} />
         <% :attachment -> %>
           <.render_attachment block={@block} mode={@mode} active={@active} characters={@characters} />
-        <% :code -> %>
+        <% type when type in [:code, :multicode] -> %>
           <.render_code
             block={@block}
             mode={@mode}
@@ -323,7 +365,139 @@ defmodule AthenaWeb.BlockComponents do
     """
   end
 
+  attr :block, :map, required: true
+  attr :language, :string, default: nil
+  attr :author, :boolean, default: false
+  attr :target, :any, default: nil
+  attr :disabled, :boolean, default: false
+  attr :suffix, :string, default: "editor"
+
+  def multicode_tabs(assigns) do
+    assigns =
+      assigns
+      |> assign(:options, Athena.Content.multicode_options(assigns.block.content, assigns.author))
+      |> assign(
+        :available,
+        Enum.reject(Execution.options(), fn {_, lang} ->
+          lang == "sql" or Map.has_key?(assigns.block.content["languages"] || %{}, lang)
+        end)
+      )
+
+    ~H"""
+    <div class="space-y-3 mb-3">
+      <div
+        id={"multicode-tabs-#{@suffix}-#{@block.id}"}
+        role="tablist"
+        aria-label={gettext("Programming Language")}
+        class="tabs tabs-border flex-wrap"
+        phx-hook={if !@author, do: "AthenaWeb.BlockComponents.MulticodeTabs"}
+        data-block-id={@block.id}
+      >
+        <button
+          :for={{label, language} <- @options}
+          type="button"
+          role="tab"
+          id={"multicode-tab-#{@suffix}-#{@block.id}-#{language}"}
+          class={["tab", @language == language && "tab-active"]}
+          aria-selected={to_string(@language == language)}
+          data-language={language}
+          phx-click={if @author, do: "select_multicode_language"}
+          phx-target={@target}
+          phx-value-id={@block.id}
+          phx-value-language={language}
+          disabled={@disabled && !@author}
+        >
+          {label}
+        </button>
+      </div>
+      <details :if={@author && @available != []} class="dropdown">
+        <summary class="btn btn-sm btn-ghost">{gettext("Add language")}</summary>
+        <ul class="dropdown-content menu bg-base-100 rounded-box z-30 w-56 p-2 shadow-lg border border-base-300">
+          <li :for={{label, language} <- @available}>
+            <button
+              type="button"
+              phx-click="select_multicode_language"
+              phx-value-id={@block.id}
+              phx-value-language={language}
+              phx-target={@target}
+            >
+              {label}
+            </button>
+          </li>
+        </ul>
+      </details>
+    </div>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".MulticodeTabs">
+      export default {
+        mounted() {
+          this.onTabClick = (event) => {
+            const tab = event.target.closest("[data-language]")
+            if (!tab || tab.disabled || tab.getAttribute("aria-selected") === "true") return
+            const input = document.querySelector('[data-code-block-id="' + this.el.dataset.blockId + '"]')
+            this.pushEvent("select_code_language", {
+              block_id: this.el.dataset.blockId,
+              language: tab.dataset.language,
+              code: input ? input.value : ""
+            })
+          }
+          this.el.addEventListener("click", this.onTabClick)
+        },
+        destroyed() { this.el.removeEventListener("click", this.onTabClick) }
+      }
+    </script>
+    """
+  end
+
+  defp prepare_code_editor(%{block: %{type: :multicode} = block} = assigns) do
+    answer =
+      assigns.draft || Map.get(assigns[:answers] || %{}, block.id) || assigns[:submission]
+
+    assigns =
+      assign(assigns,
+        multicode: block,
+        block: Athena.Content.multicode_project(block, answer, assigns.mode == :edit)
+      )
+
+    if assigns.mode == :edit, do: assigns, else: select_editor_answer(assigns, answer)
+  end
+
+  defp prepare_code_editor(assigns), do: assign(assigns, :multicode, nil)
+
+  defp select_editor_answer(assigns, answer) do
+    selected = assigns.block.content["language"]
+
+    content =
+      case answer do
+        %{content: content} -> content
+        content when is_map(content) -> content
+        _ -> %{}
+      end
+
+    draft =
+      if content["language"] == selected,
+        do: content,
+        else: %{"code" => assigns.block.content["initial_code"]}
+
+    submission =
+      case assigns[:submission] do
+        %{content: %{"language" => ^selected}} = submission -> submission
+        _ -> nil
+      end
+
+    assign(assigns, draft: draft, answers: %{}, submission: submission)
+  end
+
+  defp code_input_id(%{multicode: nil, block: block}, _language), do: "code-input-#{block.id}"
+  defp code_input_id(%{block: block}, language), do: "code-input-#{block.id}-#{language}"
+
+  defp code_processing?(assigns) do
+    !!((assigns.submission && assigns.submission.status in [:pending, :processing]) ||
+         (assigns.draft && assigns.draft["processing"]))
+  end
+
   defp render_code(assigns) do
+    assigns = prepare_code_editor(assigns)
+
     code =
       compute_code_for_mode(
         assigns.mode,
@@ -335,9 +509,7 @@ defmodule AthenaWeb.BlockComponents do
 
     lang = assigns.block.content["language"] || Execution.default_language()
 
-    is_processing =
-      !!((assigns.submission && assigns.submission.status in [:pending, :processing]) ||
-           (assigns.draft && assigns.draft["processing"]))
+    is_processing = code_processing?(assigns)
 
     readonly = !!(assigns.mode not in [:edit, :play] or is_processing)
 
@@ -349,6 +521,7 @@ defmodule AthenaWeb.BlockComponents do
     assigns =
       assigns
       |> assign(:code, code)
+      |> assign(:code_input_id, code_input_id(assigns, lang))
       |> assign(:cm_lang, Execution.cm_lang(lang))
       |> assign(:readonly, readonly)
       |> assign(:execution_results, execution_results)
@@ -390,6 +563,24 @@ defmodule AthenaWeb.BlockComponents do
         </div>
       </div>
 
+      <.multicode_tabs
+        :if={@multicode}
+        block={@multicode}
+        language={@block.content["language"]}
+        author={@mode == :edit}
+        target={assigns[:target]}
+        disabled={@readonly || @submission_locked}
+      />
+
+      <p
+        :if={
+          @multicode && @mode != :edit && Athena.Content.multicode_options(@multicode.content) == []
+        }
+        class="text-sm text-base-content/60 py-4"
+      >
+        {gettext("No languages are ready yet.")}
+      </p>
+
       <label class="label flex justify-between">
         <span class="label-text font-bold text-xs uppercase text-base-content/70">
           {@block.content["language"] || Execution.default_language()}
@@ -399,7 +590,12 @@ defmodule AthenaWeb.BlockComponents do
         </span>
       </label>
 
-      <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
+      <div
+        :if={
+          !@multicode || @mode == :edit || Athena.Content.multicode_options(@multicode.content) != []
+        }
+        class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]"
+      >
         <div class="relative w-full">
           <form
             :if={@mode == :edit}
@@ -409,8 +605,14 @@ defmodule AthenaWeb.BlockComponents do
           >
             <input type="hidden" name="block[id]" value={@block.id} />
             <input
+              :if={@multicode}
               type="hidden"
-              id={"code-input-#{@block.id}"}
+              name="block[content][active_language]"
+              value={@block.content["language"]}
+            />
+            <input
+              type="hidden"
+              id={@code_input_id}
               name="block[content][initial_code]"
               value={@code}
             />
@@ -418,10 +620,18 @@ defmodule AthenaWeb.BlockComponents do
 
           <%= if @mode == :play do %>
             <input
+              :if={@multicode}
               type="hidden"
-              id={"code-input-#{@block.id}"}
+              name="answer[language]"
+              value={@block.content["language"]}
+            />
+            <input
+              type="hidden"
+              id={@code_input_id}
               name="answer[code]"
+              data-code-block-id={@block.id}
               value={@code}
+              phx-value-language={@block.content["language"]}
               phx-change="save_draft"
               phx-value-block_id={@block.id}
               phx-debounce="500"
@@ -434,7 +644,7 @@ defmodule AthenaWeb.BlockComponents do
             data-language={@cm_lang}
             data-readonly={to_string(@readonly)}
             data-code={@code}
-            data-input-id={"code-input-#{@block.id}"}
+            data-input-id={@code_input_id}
             phx-update="ignore"
             class="w-full text-sm font-mono outline-none"
           >
@@ -452,7 +662,7 @@ defmodule AthenaWeb.BlockComponents do
         </div>
       <% end %>
 
-      <%= if @mode in [:play, :review] do %>
+      <%= if @mode in [:play, :review] && (!@multicode || Athena.Content.multicode_options(@multicode.content) != []) do %>
         <div class="mt-6 space-y-4">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-3">
@@ -521,6 +731,12 @@ defmodule AthenaWeb.BlockComponents do
   only checking for a draft (which silently treated "the student hasn't
   edited the pre-filled/previously-submitted code yet" as "no code at all").
   """
+  def compute_code_for_mode(mode, %{type: :multicode} = block, draft, answers, submission) do
+    answer = draft || Map.get(answers || %{}, block.id) || submission
+    projected = Athena.Content.multicode_project(block, answer, mode == :edit)
+    compute_code_for_mode(mode, projected, draft, answers, submission)
+  end
+
   def compute_code_for_mode(:edit, block, _draft, _answers, _submission),
     do: block.content["initial_code"] || ""
 
@@ -546,10 +762,10 @@ defmodule AthenaWeb.BlockComponents do
   #     student is typing into it), so hashing it directly is fine and is
   #     what lets a reviewer step between different submissions' code in the
   #     same LiveView.
-  defp code_editor_cache_key(:edit, _block, _code), do: "static"
+  defp code_editor_cache_key(:edit, block, _code), do: block.content["language"] || "static"
 
   defp code_editor_cache_key(:play, block, _code),
-    do: :erlang.phash2(block.content["initial_code"])
+    do: :erlang.phash2({block.content["language"], block.content["initial_code"]})
 
   defp code_editor_cache_key(_mode, _block, code), do: :erlang.phash2(code)
 
@@ -1470,6 +1686,9 @@ defmodule AthenaWeb.BlockComponents do
   attr :target, :any, default: nil
 
   def block_editor(assigns) do
+    assigns = assign(assigns, :multicode, if(assigns.block.type == :multicode, do: assigns.block))
+    assigns = assign(assigns, :block, Athena.Content.multicode_project(assigns.block, nil, true))
+
     ~H"""
     <div>
       <%= if @block.type == :quiz_question do %>
@@ -1796,95 +2015,20 @@ defmodule AthenaWeb.BlockComponents do
           <form
             phx-change="update_block_meta"
             phx-target={assigns[:target]}
-            id={"code-config-form-#{@block.id}"}
+            id={"code-config-form-#{@block.id}#{if @multicode, do: "-" <> @block.content["language"], else: ""}"}
           >
             <input type="hidden" name="block[id]" value={@block.id} />
 
             <%= if @block.content["language"] == "sql" do %>
-              <% mode = @block.content["evaluation_mode"] || "query_result" %>
-
-              <div class="mb-6 relative">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("1. Setup SQL / Schema & Seed (Hidden from students)")}
-                  </span>
-                </label>
-                <input
-                  type="hidden"
-                  id={"setup-sql-input-#{@block.id}"}
-                  name="block[content][setup_sql]"
-                  value={@block.content["setup_sql"]}
-                />
-                <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
-                  <div
-                    id={"setup-sql-editor-#{@block.id}"}
-                    phx-hook="CodeEditor"
-                    data-language="sql"
-                    data-readonly="false"
-                    data-code={@block.content["setup_sql"] || ""}
-                    data-input-id={"setup-sql-input-#{@block.id}"}
-                    phx-update="ignore"
-                    class="w-full text-sm font-mono outline-none"
-                  >
-                  </div>
-                </div>
-              </div>
-
-              <div class="mb-6 relative">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("2. Reference Solution SQL")}
-                  </span>
-                </label>
-                <input
-                  type="hidden"
-                  id={"solution-sql-input-#{@block.id}"}
-                  name="block[content][solution_code]"
-                  value={@block.content["solution_code"]}
-                />
-                <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
-                  <div
-                    id={"solution-sql-editor-#{@block.id}"}
-                    phx-hook="CodeEditor"
-                    data-language="sql"
-                    data-readonly="false"
-                    data-code={@block.content["solution_code"] || ""}
-                    data-input-id={"solution-sql-input-#{@block.id}"}
-                    phx-update="ignore"
-                    class="w-full text-sm font-mono outline-none"
-                  >
-                  </div>
-                </div>
-              </div>
-
-              <div :if={mode == "state_verification"} class="mb-6 relative">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("3. Verification Check SQL (Must return 'OK' on success)")}
-                  </span>
-                </label>
-                <input
-                  type="hidden"
-                  id={"check-sql-input-#{@block.id}"}
-                  name="block[content][check_sql]"
-                  value={@block.content["check_sql"]}
-                />
-                <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
-                  <div
-                    id={"check-sql-editor-#{@block.id}"}
-                    phx-hook="CodeEditor"
-                    data-language="sql"
-                    data-readonly="false"
-                    data-code={@block.content["check_sql"] || ""}
-                    data-input-id={"check-sql-input-#{@block.id}"}
-                    phx-update="ignore"
-                    class="w-full text-sm font-mono outline-none"
-                  >
-                  </div>
-                </div>
-              </div>
+              <.sql_editor_tabs block={@block} />
             <% else %>
               <div class="mb-6 relative">
+                <input
+                  :if={@multicode}
+                  type="hidden"
+                  name="block[content][active_language]"
+                  value={@block.content["language"]}
+                />
                 <label class="label">
                   <span class="label-text font-bold text-xs uppercase text-base-content/70">
                     {gettext("Reference Solution (Hidden from students)")}
@@ -1900,7 +2044,7 @@ defmodule AthenaWeb.BlockComponents do
 
                 <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
                   <div
-                    id={"solution-editor-#{@block.id}"}
+                    id={"solution-editor-#{@block.id}#{if @multicode, do: "-" <> @block.content["language"], else: ""}"}
                     phx-hook="CodeEditor"
                     data-language={Execution.cm_lang(@block.content["language"])}
                     data-readonly="false"
@@ -1913,100 +2057,207 @@ defmodule AthenaWeb.BlockComponents do
                 </div>
               </div>
 
-              <div class="flex items-center justify-between mb-2 mt-8">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("Test Cases")}
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  phx-click="add_test_case"
-                  phx-value-id={@block.id}
-                  phx-target={assigns[:target]}
-                  class="btn btn-xs btn-ghost text-primary"
-                >
-                  <.icon name="hero-plus" class="size-3 mr-1" /> {gettext("Add Case")}
-                </button>
-              </div>
-
-              <div class="space-y-3">
-                <% raw_cases = @block.content["test_cases"] || []
-
-                test_cases =
-                  if is_map(raw_cases) do
-                    raw_cases
-                    |> Enum.sort_by(fn {k, _} -> String.to_integer(k) end)
-                    |> Enum.map(fn {_, v} -> v end)
-                  else
-                    raw_cases
-                  end %>
-
-                <%= for {tc, index} <- Enum.with_index(test_cases) do %>
-                  <div class="flex gap-2 items-start bg-base-200/50 p-2 rounded-sm border border-base-300 relative group">
-                    <input
-                      type="hidden"
-                      name={"block[content][test_cases][#{index}][id]"}
-                      value={tc["id"]}
-                    />
-
-                    <div class="flex-1">
-                      <textarea
-                        name={"block[content][test_cases][#{index}][input]"}
-                        class="textarea w-full font-mono text-xs h-16 resize-none"
-                        placeholder="stdin"
-                      >{tc["input"]}</textarea>
-                    </div>
-                    <div class="flex-1">
-                      <textarea
-                        name={"block[content][test_cases][#{index}][expected_output]"}
-                        class="textarea w-full font-mono text-xs h-16 resize-none"
-                        placeholder="stdout"
-                      >{tc["expected_output"]}</textarea>
-                    </div>
-                    <div class="w-20">
-                      <input
-                        type="number"
-                        name={"block[content][test_cases][#{index}][weight]"}
-                        value={tc["weight"]}
-                        class="input input-sm w-full text-center"
-                        placeholder="Weight %"
-                      />
-
-                      <div class="mt-2 text-center" title="Hide test data from students">
-                        <label class="cursor-pointer flex items-center justify-center gap-1 text-[10px]">
-                          <input
-                            type="hidden"
-                            name={"block[content][test_cases][#{index}][is_hidden]"}
-                            value="false"
-                          />
-                          <input
-                            type="checkbox"
-                            name={"block[content][test_cases][#{index}][is_hidden]"}
-                            value="true"
-                            checked={tc["is_hidden"] in [true, "true"]}
-                            class="checkbox checkbox-xs"
-                          />
-                          <.icon name="hero-eye-slash" class="size-3 text-base-content/60" />
-                        </label>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      phx-click="remove_test_case"
-                      phx-value-block_id={@block.id}
-                      phx-value-tc_id={tc["id"]}
-                      phx-target={assigns[:target]}
-                      class="btn btn-ghost btn-xs text-error absolute -right-2 -top-2 bg-base-100 rounded-sm border border-base-200"
-                    >
-                      <.icon name="hero-x-mark" class="size-3" />
-                    </button>
-                  </div>
-                <% end %>
-              </div>
+              <.code_test_cases :if={!@multicode} block={@block} target={assigns[:target]} />
             <% end %>
           </form>
+
+          <form
+            :if={@multicode}
+            id={"shared-code-tests-#{@block.id}"}
+            phx-change="update_block_meta"
+            phx-target={assigns[:target]}
+          >
+            <input type="hidden" name="block[id]" value={@block.id} />
+            <.code_test_cases block={@block} target={assigns[:target]} shared />
+          </form>
+        </div>
+      <% end %>
+    </div>
+    """
+  end
+
+  attr :block, :map, required: true
+
+  defp sql_editor_tabs(assigns) do
+    state_verification? = assigns.block.content["evaluation_mode"] == "state_verification"
+
+    editors = [
+      {:setup, "setup_sql", gettext("Setup"),
+       gettext("Setup SQL creates the schema and seeds the data. Hidden from students.")},
+      {:solution, "solution_code", gettext("Solution"), gettext("Reference Solution SQL")}
+    ]
+
+    editors =
+      if state_verification? do
+        editors ++
+          [
+            {:check, "check_sql", gettext("Check"),
+             gettext("Verification SQL must return 'OK' on success.")}
+          ]
+      else
+        editors
+      end
+
+    assigns =
+      assign(assigns,
+        editors: editors,
+        tabs_id: "sql-editor-tabs-#{assigns.block.id}-#{assigns.block.content["evaluation_mode"]}"
+      )
+
+    ~H"""
+    <div id={@tabs_id}>
+      <div role="tablist" aria-label={gettext("SQL editors")} class="tabs tabs-border mb-3">
+        <button
+          :for={{key, _, label, _} <- @editors}
+          id={"#{@tabs_id}-tab-#{key}"}
+          type="button"
+          role="tab"
+          aria-selected={to_string(key == :setup)}
+          aria-controls={"#{@tabs_id}-panel-#{key}"}
+          class="tab"
+          phx-click={
+            JS.set_attribute({"aria-selected", "false"},
+              to: "##{@tabs_id} [role=tab]"
+            )
+            |> JS.set_attribute({"aria-selected", "true"})
+            |> JS.set_attribute({"hidden", ""},
+              to: "##{@tabs_id} [role=tabpanel]"
+            )
+            |> JS.remove_attribute("hidden", to: "##{@tabs_id}-panel-#{key}")
+          }
+        >
+          {label}
+        </button>
+      </div>
+
+      <div
+        :for={{key, field, _, description} <- @editors}
+        id={"#{@tabs_id}-panel-#{key}"}
+        role="tabpanel"
+        aria-labelledby={"#{@tabs_id}-tab-#{key}"}
+        hidden={key != :setup}
+        class="mb-6"
+      >
+        <p class="mb-2 text-xs text-base-content/70">{description}</p>
+        <input
+          type="hidden"
+          id={"#{key}-sql-input-#{@block.id}"}
+          name={"block[content][#{field}]"}
+          value={@block.content[field]}
+        />
+        <div class="overflow-hidden rounded-sm border border-base-300 bg-base-200 dark:bg-[#282c34]">
+          <div
+            id={"#{key}-sql-editor-#{@block.id}"}
+            phx-hook="CodeEditor"
+            data-language="sql"
+            data-readonly="false"
+            data-code={@block.content[field] || ""}
+            data-input-id={"#{key}-sql-input-#{@block.id}"}
+            phx-update="ignore"
+            class="w-full text-sm font-mono outline-none"
+          >
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :block, :map, required: true
+  attr :target, :any, default: nil
+  attr :shared, :boolean, default: false
+
+  defp code_test_cases(assigns) do
+    ~H"""
+    <div class="flex items-center justify-between mb-2 mt-8">
+      <label class="label">
+        <span class="label-text font-bold text-xs uppercase text-base-content/70">
+          {if @shared, do: gettext("Shared Test Cases"), else: gettext("Test Cases")}
+        </span>
+      </label>
+      <button
+        type="button"
+        phx-click="add_test_case"
+        phx-value-id={@block.id}
+        phx-target={@target}
+        class="btn btn-xs btn-ghost text-primary"
+      >
+        <.icon name="hero-plus" class="size-3 mr-1" /> {gettext("Add Case")}
+      </button>
+    </div>
+
+    <div class="space-y-3">
+      <% raw_cases = @block.content["test_cases"] || []
+
+      test_cases =
+        if is_map(raw_cases) do
+          raw_cases
+          |> Enum.sort_by(fn {k, _} -> String.to_integer(k) end)
+          |> Enum.map(fn {_, v} -> v end)
+        else
+          raw_cases
+        end %>
+
+      <%= for {tc, index} <- Enum.with_index(test_cases) do %>
+        <div class="flex gap-2 items-start bg-base-200/50 p-2 rounded-sm border border-base-300 relative group">
+          <input
+            type="hidden"
+            name={"block[content][test_cases][#{index}][id]"}
+            value={tc["id"]}
+          />
+
+          <div class="flex-1">
+            <textarea
+              name={"block[content][test_cases][#{index}][input]"}
+              class="textarea w-full font-mono text-xs h-16 resize-none"
+              placeholder="stdin"
+            >{tc["input"]}</textarea>
+          </div>
+          <div class="flex-1">
+            <textarea
+              name={"block[content][test_cases][#{index}][expected_output]"}
+              class="textarea w-full font-mono text-xs h-16 resize-none"
+              placeholder="stdout"
+            >{tc["expected_output"]}</textarea>
+          </div>
+          <div class="w-20">
+            <input
+              type="number"
+              name={"block[content][test_cases][#{index}][weight]"}
+              value={tc["weight"]}
+              class="input input-sm w-full text-center"
+              placeholder="Weight %"
+            />
+
+            <div class="mt-2 text-center" title="Hide test data from students">
+              <label class="cursor-pointer flex items-center justify-center gap-1 text-[10px]">
+                <input
+                  type="hidden"
+                  name={"block[content][test_cases][#{index}][is_hidden]"}
+                  value="false"
+                />
+                <input
+                  type="checkbox"
+                  name={"block[content][test_cases][#{index}][is_hidden]"}
+                  value="true"
+                  checked={tc["is_hidden"] in [true, "true"]}
+                  class="checkbox checkbox-xs"
+                />
+                <.icon name="hero-eye-slash" class="size-3 text-base-content/60" />
+              </label>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            phx-click="remove_test_case"
+            phx-value-block_id={@block.id}
+            phx-value-tc_id={tc["id"]}
+            phx-target={@target}
+            class="btn btn-ghost btn-xs text-error absolute -right-2 -top-2 bg-base-100 rounded-sm border border-base-200"
+          >
+            <.icon name="hero-x-mark" class="size-3" />
+          </button>
         </div>
       <% end %>
     </div>
