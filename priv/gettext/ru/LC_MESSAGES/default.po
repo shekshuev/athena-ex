@@ -11636,3 +11636,6 @@ msgstr "Добавить язык"
 
 msgid "No languages are ready yet."
 msgstr "Пока нет готовых языков."
+
+msgid "Shared Test Cases"
+msgstr "Общие тесты для всех языков"

@@ -774,6 +774,8 @@ defmodule AthenaWeb.StudioLive.Builder do
          true <- language in Enum.map(Execution.options(), &elem(&1, 1)) and language != "sql",
          content =
            block.content
+           |> Content.multicode_editor_content()
+           |> Map.drop(~w(initial_code solution_code time_limit memory_limit))
            |> Map.put("active_language", language)
            |> Map.update("languages", %{language => %{}}, &Map.put_new(&1, language, %{})),
          {:ok, updated} <-

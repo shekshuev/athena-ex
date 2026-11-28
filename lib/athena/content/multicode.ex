@@ -7,23 +7,26 @@ defmodule Athena.Content.Multicode do
   alias Athena.Execution.LanguageConfig
 
   @primary_key false
-  @derive {Jason.Encoder, only: [:body, :render_prompt_as_image, :active_language, :languages]}
+  @derive {Jason.Encoder,
+           only: [:body, :render_prompt_as_image, :active_language, :languages, :test_cases]}
   embedded_schema do
     field :body, :map, default: %{}
     field :render_prompt_as_image, :boolean, default: false
     field :active_language, :string, default: "python3"
     field :languages, :map, default: %{}
+    field :test_cases, {:array, :map}, default: []
   end
 
-  @variant_fields ~w(initial_code solution_code test_cases time_limit memory_limit)
+  @variant_fields ~w(initial_code solution_code time_limit memory_limit)
 
   def changeset(schema, attrs) do
     attrs = normalize_editor(attrs)
 
     schema
-    |> cast(attrs, [:body, :render_prompt_as_image, :active_language, :languages])
+    |> cast(attrs, [:body, :render_prompt_as_image, :active_language, :languages, :test_cases])
     |> validate_inclusion(:active_language, language_ids())
     |> validate_variants()
+    |> validate_shared_cases()
   end
 
   defp normalize_editor(attrs) do
@@ -41,7 +44,9 @@ defmodule Athena.Content.Multicode do
         variants
       end
 
-    Map.put(attrs, "languages", variants)
+    attrs
+    |> Map.put("languages", variants)
+    |> Map.put("test_cases", editor_test_cases(shared_test_cases(attrs)))
   end
 
   defp validate_variants(changeset) do
@@ -53,44 +58,17 @@ defmodule Athena.Content.Multicode do
           add_error(changeset, :languages, "contains an unsupported programming language")
 
         true ->
-          cases = editor_test_cases(attrs["test_cases"] || [])
-
-          validation_attrs =
-            Map.put(
-              attrs,
-              "test_cases",
-              Enum.map(cases, fn tc ->
-                if is_map(tc) and tc["expected_output"] in [nil, ""],
-                  do: Map.put(tc, "expected_output", "__unfinished__"),
-                  else: tc
-              end)
-            )
-
           cs =
             CodeChallenge.changeset(
               %CodeChallenge{},
-              Map.put(Map.take(validation_attrs, @variant_fields), "language", language)
+              Map.put(Map.take(attrs, @variant_fields), "language", language)
             )
 
           if cs.valid? do
-            normalized =
-              cs
-              |> apply_changes()
-              |> Jason.encode!()
-              |> Jason.decode!()
-              |> Map.take(@variant_fields)
-
-            normalized_cases =
-              Enum.zip_with(normalized["test_cases"], cases, fn tc, raw ->
-                tc
-                |> Map.put("id", raw["id"] || Ecto.UUID.generate())
-                |> Map.put("expected_output", raw["expected_output"] || "")
-              end)
-
             update_change_or_put(
               changeset,
               language,
-              Map.put(normalized, "test_cases", normalized_cases)
+              Map.take(encode_changes(cs), @variant_fields)
             )
           else
             add_error(changeset, :languages, "#{language}: invalid code settings or test cases")
@@ -98,6 +76,59 @@ defmodule Athena.Content.Multicode do
       end
     end)
   end
+
+  defp validate_shared_cases(changeset) do
+    cases = get_field(changeset, :test_cases) || []
+
+    validation_cases =
+      Enum.map(cases, fn tc ->
+        if tc["expected_output"] in [nil, ""],
+          do: Map.put(tc, "expected_output", "__unfinished__"),
+          else: tc
+      end)
+
+    cs = CodeChallenge.changeset(%CodeChallenge{}, %{"test_cases" => validation_cases})
+
+    if cs.valid? do
+      normalized =
+        Enum.zip_with(encode_changes(cs)["test_cases"], cases, fn tc, raw ->
+          tc
+          |> Map.put("id", raw["id"] || Ecto.UUID.generate())
+          |> Map.put("expected_output", raw["expected_output"] || "")
+        end)
+
+      put_change(changeset, :test_cases, normalized)
+    else
+      add_error(changeset, :test_cases, "contains invalid test cases")
+    end
+  end
+
+  defp encode_changes(changeset),
+    do: changeset |> apply_changes() |> Jason.encode!() |> Jason.decode!()
+
+  # Legacy blocks stored a separate suite per language. Prefer the author's
+  # selected suite when valid, then use the first valid suite in language order.
+  # Preserve unfinished rows when none of the suites are ready.
+  defp shared_test_cases(%{"test_cases" => cases}), do: cases
+
+  defp shared_test_cases(%{"languages" => variants} = content) when is_map(variants) do
+    suites =
+      [content["active_language"] | language_ids()]
+      |> Enum.map(&variants[&1])
+      |> Enum.flat_map(fn
+        %{"test_cases" => [_ | _] = cases} -> [cases]
+        _ -> []
+      end)
+
+    Enum.find(suites, &valid_cases?/1) || List.first(suites, [])
+  end
+
+  defp shared_test_cases(_), do: []
+
+  defp valid_cases?([_ | _] = cases),
+    do: CodeChallenge.changeset(%CodeChallenge{}, %{"test_cases" => cases}).valid?
+
+  defp valid_cases?(_), do: false
 
   # Empty rows are authoring drafts; readiness uses the unmodified CodeChallenge
   # changeset, so they cannot expose a language or reach execution.
@@ -123,29 +154,32 @@ defmodule Athena.Content.Multicode do
   def options(content, author? \\ false) do
     variants = content["languages"] || %{}
 
+    cases = if author?, do: [], else: shared_test_cases(content)
+
     Enum.filter(LanguageConfig.options(), fn {_label, language} ->
       language != "sql" and
         if author?,
           do: Map.has_key?(variants, language),
-          else: ready?(language, variants[language])
+          else: ready?(language, variants[language], cases)
     end)
   end
 
-  def ready?(language, attrs) when is_map(attrs) do
+  defp ready?(language, attrs, cases) when is_map(attrs) do
     solution = attrs["solution_code"] || ""
-    cases = attrs["test_cases"] || []
 
     cs =
       CodeChallenge.changeset(
         %CodeChallenge{},
-        Map.put(Map.take(attrs, @variant_fields), "language", language)
+        attrs
+        |> Map.take(@variant_fields)
+        |> Map.merge(%{"language" => language, "test_cases" => cases})
       )
 
     language in language_ids() and is_binary(solution) and String.trim(solution) != "" and
       is_list(cases) and cases != [] and cs.valid?
   end
 
-  def ready?(_, _), do: false
+  defp ready?(_, _, _), do: false
 
   def selected(content, answer \\ nil, author? \\ false) do
     requested = if author?, do: content["active_language"], else: answer_language(answer)
@@ -162,7 +196,8 @@ defmodule Athena.Content.Multicode do
       %CodeChallenge{language: language || "python3"} |> Jason.encode!() |> Jason.decode!()
 
     defaults
-    |> Map.merge(Map.get(content["languages"] || %{}, language, %{}))
+    |> Map.merge(Map.take(Map.get(content["languages"] || %{}, language, %{}), @variant_fields))
+    |> Map.put("test_cases", shared_test_cases(content))
     |> Map.merge(Map.take(content, ~w(body render_prompt_as_image)))
     |> Map.put("language", language || "python3")
   end
@@ -210,8 +245,12 @@ defmodule Athena.Content.Multicode do
     %{"type" => "multicode", "language" => active, "code" => code, "language_drafts" => drafts}
   end
 
+  def available?(content, language) do
+    ready?(language, get_in(content, ["languages", language]), shared_test_cases(content))
+  end
+
   def challenge(content, language) do
-    if ready?(language, get_in(content, ["languages", language])) do
+    if available?(content, language) do
       {:ok,
        Ecto.Changeset.apply_changes(
          CodeChallenge.changeset(%CodeChallenge{}, variant(content, language))

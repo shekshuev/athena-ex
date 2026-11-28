@@ -26,11 +26,15 @@ Keep general file extensions and per-file limits centralized in `Athena.Media.Co
 
 ## Multicode blocks
 
-Content owns the shared prompt and a language-keyed map of ordinary code challenge
-variants. SQL is excluded. A student language is available only when its reference
-solution is nonblank and at least one test case passes the existing CodeChallenge
-validation. Authoring may retain unfinished variants and empty test rows; these
-must not become runnable student languages.
+Content owns the shared prompt and test cases, and a language-keyed map of code
+variants with their own starter code, reference solution, time limit and memory
+limit. SQL is excluded. A student language requires a nonblank reference solution
+and a nonempty shared suite that passes CodeChallenge validation. Authoring can
+retain unfinished variants and test rows.
+
+For older blocks with per-language tests, use the active author's suite if valid,
+then the first valid suite in language order. Save the chosen suite at block level
+on the next write, including when the author changes tabs.
 
 Keep the submitted language explicit and validate it against persisted content or
 the exam question snapshot before execution. Reuse CodeChallenge, the existing

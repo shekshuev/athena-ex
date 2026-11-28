@@ -136,12 +136,14 @@ defmodule Athena.Content.Blocks do
       case Repo.one(
              from b in Block,
                where: b.id == ^id and b.type == :multicode,
-               select: %{
-                 variant: fragment("?->'languages'->?", b.content, type(^language, :string))
-               }
+               select:
+                 fragment(
+                   "? - ARRAY['body', 'render_prompt_as_image']",
+                   b.content
+                 )
            ) do
         nil -> true
-        %{variant: variant} -> Athena.Content.Multicode.ready?(language, variant)
+        content -> Athena.Content.Multicode.available?(content, language)
       end
     else
       :error -> true

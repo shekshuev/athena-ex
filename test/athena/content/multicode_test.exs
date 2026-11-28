@@ -17,9 +17,9 @@ defmodule Athena.Content.MulticodeTest do
       "languages" => %{
         "python3" => variant("print(1)"),
         "javascript" => variant("console.log(1)"),
-        "c" => %{"solution_code" => "reference"},
+        "c" => %{"solution_code" => "reference", "time_limit" => 16},
         "cpp" => %{"test_cases" => [%{"expected_output" => "1"}]},
-        "go" => variant("ref", ""),
+        "go" => variant(" ", ""),
         "sql" => variant("SELECT 1")
       }
     }
@@ -30,9 +30,10 @@ defmodule Athena.Content.MulticodeTest do
     assert {:error, :unavailable_language} = Content.code_challenge(:multicode, content, "sql")
   end
 
-  test "ordinary challenge settings are selected per language" do
+  test "legacy suites use the selected author language while limits stay per language" do
     content = %{
       "body" => %{"text" => "Shared prompt"},
+      "active_language" => "python3",
       "languages" => %{
         "python3" => variant("print(1)"),
         "javascript" =>
@@ -48,11 +49,15 @@ defmodule Athena.Content.MulticodeTest do
     assert challenge.time_limit == 3.0
     assert challenge.memory_limit == 131_072
     assert challenge.solution_code == "console.log(2)"
-    assert [%{expected_output: "2"}] = challenge.test_cases
+    assert [%{expected_output: "1"}] = challenge.test_cases
+    assert {:ok, python} = Content.code_challenge(:multicode, content, "python3")
+    assert python.test_cases == challenge.test_cases
+    assert python.time_limit == 1.0
+    assert python.memory_limit == 65_536
     assert challenge.body == content["body"]
   end
 
-  test "author can save an unfinished test row and edits stay in the active variant" do
+  test "unfinished shared rows are saved and language-specific code stays in its variant" do
     attrs = %{
       "active_language" => "python3",
       "languages" => %{
@@ -70,9 +75,11 @@ defmodule Athena.Content.MulticodeTest do
     assert content["languages"]["javascript"]["solution_code"] == "other"
 
     assert [%{"id" => "row", "expected_output" => ""}] =
-             content["languages"]["python3"]["test_cases"]
+             content["test_cases"]
 
-    assert Enum.map(Content.multicode_options(content), &elem(&1, 1)) == ["javascript"]
+    assert Content.multicode_options(content) == []
+    refute Map.has_key?(content["languages"]["python3"], "test_cases")
+    refute Map.has_key?(content["languages"]["javascript"], "test_cases")
     refute Multicode.changeset(%Multicode{}, %{"languages" => %{"sql" => %{}}}).valid?
   end
 

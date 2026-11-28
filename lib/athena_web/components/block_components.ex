@@ -48,12 +48,6 @@ defmodule AthenaWeb.BlockComponents do
           </dd>
         </div>
       </dl>
-      <p :if={@runtime.compile} class="text-base-content/55 border-t border-base-300 pt-2">
-        {gettext("Compilation budget: %{seconds} s CPU · %{memory} MiB",
-          seconds: @runtime.compile_time,
-          memory: @runtime.compile_memory
-        )}
-      </p>
     </section>
     """
   end
@@ -395,7 +389,7 @@ defmodule AthenaWeb.BlockComponents do
         role="tablist"
         aria-label={gettext("Programming Language")}
         class="tabs tabs-border flex-wrap"
-        phx-hook={if !@author, do: ".MulticodeTabs"}
+        phx-hook={if !@author, do: "AthenaWeb.BlockComponents.MulticodeTabs"}
         data-block-id={@block.id}
       >
         <button
@@ -2144,100 +2138,120 @@ defmodule AthenaWeb.BlockComponents do
                 </div>
               </div>
 
-              <div class="flex items-center justify-between mb-2 mt-8">
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("Test Cases")}
-                  </span>
-                </label>
-                <button
-                  type="button"
-                  phx-click="add_test_case"
-                  phx-value-id={@block.id}
-                  phx-target={assigns[:target]}
-                  class="btn btn-xs btn-ghost text-primary"
-                >
-                  <.icon name="hero-plus" class="size-3 mr-1" /> {gettext("Add Case")}
-                </button>
-              </div>
-
-              <div class="space-y-3">
-                <% raw_cases = @block.content["test_cases"] || []
-
-                test_cases =
-                  if is_map(raw_cases) do
-                    raw_cases
-                    |> Enum.sort_by(fn {k, _} -> String.to_integer(k) end)
-                    |> Enum.map(fn {_, v} -> v end)
-                  else
-                    raw_cases
-                  end %>
-
-                <%= for {tc, index} <- Enum.with_index(test_cases) do %>
-                  <div class="flex gap-2 items-start bg-base-200/50 p-2 rounded-sm border border-base-300 relative group">
-                    <input
-                      type="hidden"
-                      name={"block[content][test_cases][#{index}][id]"}
-                      value={tc["id"]}
-                    />
-
-                    <div class="flex-1">
-                      <textarea
-                        name={"block[content][test_cases][#{index}][input]"}
-                        class="textarea w-full font-mono text-xs h-16 resize-none"
-                        placeholder="stdin"
-                      >{tc["input"]}</textarea>
-                    </div>
-                    <div class="flex-1">
-                      <textarea
-                        name={"block[content][test_cases][#{index}][expected_output]"}
-                        class="textarea w-full font-mono text-xs h-16 resize-none"
-                        placeholder="stdout"
-                      >{tc["expected_output"]}</textarea>
-                    </div>
-                    <div class="w-20">
-                      <input
-                        type="number"
-                        name={"block[content][test_cases][#{index}][weight]"}
-                        value={tc["weight"]}
-                        class="input input-sm w-full text-center"
-                        placeholder="Weight %"
-                      />
-
-                      <div class="mt-2 text-center" title="Hide test data from students">
-                        <label class="cursor-pointer flex items-center justify-center gap-1 text-[10px]">
-                          <input
-                            type="hidden"
-                            name={"block[content][test_cases][#{index}][is_hidden]"}
-                            value="false"
-                          />
-                          <input
-                            type="checkbox"
-                            name={"block[content][test_cases][#{index}][is_hidden]"}
-                            value="true"
-                            checked={tc["is_hidden"] in [true, "true"]}
-                            class="checkbox checkbox-xs"
-                          />
-                          <.icon name="hero-eye-slash" class="size-3 text-base-content/60" />
-                        </label>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      phx-click="remove_test_case"
-                      phx-value-block_id={@block.id}
-                      phx-value-tc_id={tc["id"]}
-                      phx-target={assigns[:target]}
-                      class="btn btn-ghost btn-xs text-error absolute -right-2 -top-2 bg-base-100 rounded-sm border border-base-200"
-                    >
-                      <.icon name="hero-x-mark" class="size-3" />
-                    </button>
-                  </div>
-                <% end %>
-              </div>
+              <.code_test_cases :if={!@multicode} block={@block} target={assigns[:target]} />
             <% end %>
           </form>
+
+          <form
+            :if={@multicode}
+            id={"shared-code-tests-#{@block.id}"}
+            phx-change="update_block_meta"
+            phx-target={assigns[:target]}
+          >
+            <input type="hidden" name="block[id]" value={@block.id} />
+            <.code_test_cases block={@block} target={assigns[:target]} shared />
+          </form>
+        </div>
+      <% end %>
+    </div>
+    """
+  end
+
+  attr :block, :map, required: true
+  attr :target, :any, default: nil
+  attr :shared, :boolean, default: false
+
+  defp code_test_cases(assigns) do
+    ~H"""
+    <div class="flex items-center justify-between mb-2 mt-8">
+      <label class="label">
+        <span class="label-text font-bold text-xs uppercase text-base-content/70">
+          {if @shared, do: gettext("Shared Test Cases"), else: gettext("Test Cases")}
+        </span>
+      </label>
+      <button
+        type="button"
+        phx-click="add_test_case"
+        phx-value-id={@block.id}
+        phx-target={@target}
+        class="btn btn-xs btn-ghost text-primary"
+      >
+        <.icon name="hero-plus" class="size-3 mr-1" /> {gettext("Add Case")}
+      </button>
+    </div>
+
+    <div class="space-y-3">
+      <% raw_cases = @block.content["test_cases"] || []
+
+      test_cases =
+        if is_map(raw_cases) do
+          raw_cases
+          |> Enum.sort_by(fn {k, _} -> String.to_integer(k) end)
+          |> Enum.map(fn {_, v} -> v end)
+        else
+          raw_cases
+        end %>
+
+      <%= for {tc, index} <- Enum.with_index(test_cases) do %>
+        <div class="flex gap-2 items-start bg-base-200/50 p-2 rounded-sm border border-base-300 relative group">
+          <input
+            type="hidden"
+            name={"block[content][test_cases][#{index}][id]"}
+            value={tc["id"]}
+          />
+
+          <div class="flex-1">
+            <textarea
+              name={"block[content][test_cases][#{index}][input]"}
+              class="textarea w-full font-mono text-xs h-16 resize-none"
+              placeholder="stdin"
+            >{tc["input"]}</textarea>
+          </div>
+          <div class="flex-1">
+            <textarea
+              name={"block[content][test_cases][#{index}][expected_output]"}
+              class="textarea w-full font-mono text-xs h-16 resize-none"
+              placeholder="stdout"
+            >{tc["expected_output"]}</textarea>
+          </div>
+          <div class="w-20">
+            <input
+              type="number"
+              name={"block[content][test_cases][#{index}][weight]"}
+              value={tc["weight"]}
+              class="input input-sm w-full text-center"
+              placeholder="Weight %"
+            />
+
+            <div class="mt-2 text-center" title="Hide test data from students">
+              <label class="cursor-pointer flex items-center justify-center gap-1 text-[10px]">
+                <input
+                  type="hidden"
+                  name={"block[content][test_cases][#{index}][is_hidden]"}
+                  value="false"
+                />
+                <input
+                  type="checkbox"
+                  name={"block[content][test_cases][#{index}][is_hidden]"}
+                  value="true"
+                  checked={tc["is_hidden"] in [true, "true"]}
+                  class="checkbox checkbox-xs"
+                />
+                <.icon name="hero-eye-slash" class="size-3 text-base-content/60" />
+              </label>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            phx-click="remove_test_case"
+            phx-value-block_id={@block.id}
+            phx-value-tc_id={tc["id"]}
+            phx-target={@target}
+            class="btn btn-ghost btn-xs text-error absolute -right-2 -top-2 bg-base-100 rounded-sm border border-base-200"
+          >
+            <.icon name="hero-x-mark" class="size-3" />
+          </button>
         </div>
       <% end %>
     </div>

@@ -16,10 +16,7 @@ defmodule AthenaWeb.LearnLive.MulticodeTest do
     ready = fn template, secret ->
       %{
         "initial_code" => template,
-        "solution_code" => secret,
-        "test_cases" => [
-          %{"expected_output" => "SECRET_OUTPUT", "is_hidden" => true, "weight" => 100}
-        ]
+        "solution_code" => secret
       }
     end
 
@@ -29,6 +26,9 @@ defmodule AthenaWeb.LearnLive.MulticodeTest do
         type: :multicode,
         content: %{
           "active_language" => "c",
+          "test_cases" => [
+            %{"expected_output" => "SECRET_OUTPUT", "is_hidden" => true, "weight" => 100}
+          ],
           "languages" => %{
             "python3" => ready.("python template", "SECRET_PYTHON"),
             "javascript" => ready.("js template", "SECRET_JS"),
@@ -51,6 +51,12 @@ defmodule AthenaWeb.LearnLive.MulticodeTest do
     path = ~p"/learn/courses/#{ctx.course.id}/play/#{ctx.section.id}"
     {:ok, view, _} = live(ctx.conn, path)
     id = ctx.block.id
+
+    assert has_element?(
+             view,
+             ~s(#multicode-tabs-editor-#{id}[phx-hook="AthenaWeb.BlockComponents.MulticodeTabs"])
+           )
+
     assert has_element?(view, "#multicode-tab-editor-#{id}-python3[aria-selected=true]")
     assert has_element?(view, "#multicode-tab-editor-#{id}-javascript")
     refute has_element?(view, "#multicode-tab-editor-#{id}-c")
