@@ -217,9 +217,7 @@ defmodule AthenaWeb.TeachingLive.CohortFormComponent do
         />
 
         <div class="fieldset mb-2 w-full relative">
-          <label class="label">
-            <span class="label-text font-bold">{gettext("Assign Instructors")}</span>
-          </label>
+          <.field_label>{gettext("Assign Instructors")}</.field_label>
 
           <input type="hidden" name="cohort[instructor_ids][]" value="" />
           <%= for inst <- @selected_instructors do %>

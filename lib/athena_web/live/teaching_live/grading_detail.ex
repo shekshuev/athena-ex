@@ -520,9 +520,9 @@ defmodule AthenaWeb.TeachingLive.GradingDetail do
                     </div>
                     <div class="flex flex-col sm:flex-row gap-4">
                       <div class="w-full sm:w-24 shrink-0">
-                        <label class="label text-xs font-bold text-base-content/70 pb-1 px-0">
+                        <.field_label class="text-base-content/70 pb-1 px-0">
                           {gettext("Score")}
-                        </label>
+                        </.field_label>
                         <input
                           type="number"
                           form="grading-form"
@@ -537,9 +537,9 @@ defmodule AthenaWeb.TeachingLive.GradingDetail do
                         />
                       </div>
                       <div class="flex-1">
-                        <label class="label text-xs font-bold text-base-content/70 pb-1 px-0">
+                        <.field_label class="text-base-content/70 pb-1 px-0">
                           {gettext("Comment")}
-                        </label>
+                        </.field_label>
                         <textarea
                           form="grading-form"
                           name={"child_grades[#{q_block.id}][feedback]"}

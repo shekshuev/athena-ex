@@ -347,9 +347,7 @@ defmodule AthenaWeb.AdminLive.AnnouncementForm do
           />
 
           <fieldset class="fieldset mb-2 w-full">
-            <label class="label">
-              <span class="label-text font-bold">{gettext("Body")}</span>
-            </label>
+            <.field_label>{gettext("Body")}</.field_label>
 
             <input
               type="hidden"
@@ -396,9 +394,7 @@ defmodule AthenaWeb.AdminLive.AnnouncementForm do
               :if={to_string(@form[:scope].value) == "cohort"}
               class="fieldset mb-2 w-full relative"
             >
-              <label class="label">
-                <span class="label-text font-bold">{gettext("Cohort or team")}</span>
-              </label>
+              <.field_label>{gettext("Cohort or team")}</.field_label>
 
               <input type="hidden" name="announcement[cohort_ids][]" value="" />
               <input

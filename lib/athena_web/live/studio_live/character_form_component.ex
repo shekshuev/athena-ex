@@ -108,9 +108,7 @@ defmodule AthenaWeb.StudioLive.CharacterFormComponent do
         </div>
 
         <div>
-          <label class="label">
-            <span class="label-text font-bold">{gettext("Avatar")}</span>
-          </label>
+          <.field_label>{gettext("Avatar")}</.field_label>
           <.live_component
             module={AvatarUploadComponent}
             id="character-avatar-upload"

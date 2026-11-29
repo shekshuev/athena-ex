@@ -473,11 +473,9 @@ defmodule AthenaWeb.StudioLive.Builder.InspectorComponent do
               </div>
 
               <div class="flex items-center justify-between mb-2 mt-6">
-                <label class="label p-0">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("Question Slots")}
-                  </span>
-                </label>
+                <.field_label class="p-0 uppercase text-base-content/70">
+                  {gettext("Question Slots")}
+                </.field_label>
                 <button
                   type="button"
                   phx-click="add_quiz_slot"
@@ -609,11 +607,9 @@ defmodule AthenaWeb.StudioLive.Builder.InspectorComponent do
               </div>
 
               <div class="flex items-center justify-between mb-2 mt-6">
-                <label class="label p-0">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("Ticket Slots")}
-                  </span>
-                </label>
+                <.field_label class="p-0 uppercase text-base-content/70">
+                  {gettext("Ticket Slots")}
+                </.field_label>
                 <button
                   type="button"
                   phx-click="add_ticket_slot"

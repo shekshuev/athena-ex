@@ -581,14 +581,14 @@ defmodule AthenaWeb.BlockComponents do
         {gettext("No languages are ready yet.")}
       </p>
 
-      <label class="label flex justify-between">
-        <span class="label-text font-bold text-xs uppercase text-base-content/70">
+      <div class="flex justify-between">
+        <.field_label class="uppercase text-base-content/70">
           {@block.content["language"] || Execution.default_language()}
-        </span>
-        <span :if={@mode == :edit} class="label-text font-bold text-xs uppercase text-base-content/70">
+        </.field_label>
+        <.field_label :if={@mode == :edit} class="uppercase text-base-content/70">
           {gettext("Initial Code (Template)")}
-        </span>
-      </label>
+        </.field_label>
+      </div>
 
       <div
         :if={
@@ -1707,11 +1707,9 @@ defmodule AthenaWeb.BlockComponents do
             <%= case @block.content["question_type"] do %>
               <% "exact_match" -> %>
                 <fieldset class="fieldset">
-                  <label class="label">
-                    <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                      {gettext("Correct Answer (Flag)")}
-                    </span>
-                  </label>
+                  <.field_label class="uppercase text-base-content/70">
+                    {gettext("Correct Answer (Flag)")}
+                  </.field_label>
                   <div class="flex items-center gap-3">
                     <.icon name="hero-flag" class="size-5 text-primary" />
                     <input
@@ -1828,11 +1826,9 @@ defmodule AthenaWeb.BlockComponents do
                       <input type="hidden" name={"pairs[#{index}][id]"} value={pair["id"]} />
 
                       <div class="flex-1 bg-base-100/50 p-2 rounded-sm border border-base-200/50 focus-within:border-2 focus-within:border-primary space-y-2">
-                        <label class="label">
-                          <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                            {gettext("Left")}
-                          </span>
-                        </label>
+                        <.field_label class="uppercase text-base-content/70">
+                          {gettext("Left")}
+                        </.field_label>
                         <div
                           id={"editor-wrapper-pair-left-#{@block.id}-#{pair["id"]}"}
                           class="editor-wrapper group/tiptap relative outline-none w-full"
@@ -1871,11 +1867,9 @@ defmodule AthenaWeb.BlockComponents do
                       </div>
 
                       <div class="flex-1 bg-base-100/50 p-2 rounded-sm border border-base-200/50 focus-within:border-2 focus-within:border-primary space-y-2">
-                        <label class="label">
-                          <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                            {gettext("Right (match)")}
-                          </span>
-                        </label>
+                        <.field_label class="uppercase text-base-content/70">
+                          {gettext("Right (match)")}
+                        </.field_label>
                         <div
                           id={"editor-wrapper-pair-right-#{@block.id}-#{pair["id"]}"}
                           class="editor-wrapper group/tiptap relative outline-none w-full"
@@ -2029,11 +2023,9 @@ defmodule AthenaWeb.BlockComponents do
                   name="block[content][active_language]"
                   value={@block.content["language"]}
                 />
-                <label class="label">
-                  <span class="label-text font-bold text-xs uppercase text-base-content/70">
-                    {gettext("Reference Solution (Hidden from students)")}
-                  </span>
-                </label>
+                <.field_label class="uppercase text-base-content/70">
+                  {gettext("Reference Solution (Hidden from students)")}
+                </.field_label>
 
                 <input
                   type="hidden"
@@ -2170,11 +2162,9 @@ defmodule AthenaWeb.BlockComponents do
   defp code_test_cases(assigns) do
     ~H"""
     <div class="flex items-center justify-between mb-2 mt-8">
-      <label class="label">
-        <span class="label-text font-bold text-xs uppercase text-base-content/70">
-          {if @shared, do: gettext("Shared Test Cases"), else: gettext("Test Cases")}
-        </span>
-      </label>
+      <.field_label class="uppercase text-base-content/70">
+        {if @shared, do: gettext("Shared Test Cases"), else: gettext("Test Cases")}
+      </.field_label>
       <button
         type="button"
         phx-click="add_test_case"

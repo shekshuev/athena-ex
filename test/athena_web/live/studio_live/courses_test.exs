@@ -296,7 +296,9 @@ defmodule AthenaWeb.StudioLive.CoursesTest do
       conn: conn,
       admin: admin
     } do
-      course = insert(:course, title: "Databases", owner_id: admin.id)
+      course = insert(:course, title: "Databases", code: "DB-1", owner_id: admin.id)
+
+      insert(:course, type: :competition, code: "DB-2")
 
       {:ok, lv, _html} = live(conn, ~p"/studio/courses")
 
@@ -304,10 +306,26 @@ defmodule AthenaWeb.StudioLive.CoursesTest do
       |> element("button[phx-click='duplicate_click'][phx-value-id='#{course.id}']")
       |> render_click()
 
+      duplicate_form =
+        form(lv, "#duplicate-course-form", %{
+          "course_copy" => %{"title" => "Databases v2", "code" => "DB-1"}
+        })
+
+      render_change(duplicate_form)
+      assert has_element?(lv, "#course_copy_code.input-error")
+
+      render_submit(duplicate_form)
+      assert has_element?(lv, "#course_copy_code.input-error")
+
       html =
         lv
-        |> form("#duplicate-course-form", %{"title" => "Databases v2"})
+        |> form("#duplicate-course-form", %{
+          "course_copy" => %{"title" => "Databases v2", "code" => "DB-2"}
+        })
         |> render_submit()
+
+      assert Athena.Repo.get_by!(Athena.Content.Course, source_course_id: course.id).code ==
+               "DB-2"
 
       assert html =~ "Duplicating course in the background"
       assert html =~ "Databases v2"
@@ -325,10 +343,10 @@ defmodule AthenaWeb.StudioLive.CoursesTest do
 
       html =
         lv
-        |> form("#duplicate-course-form", %{"title" => "ab"})
+        |> form("#duplicate-course-form", %{"course_copy" => %{"title" => "ab"}})
         |> render_submit()
 
-      assert html =~ "title"
+      assert html =~ "should be at least 3 character(s)"
     end
 
     test "shows a retry button once a copy has failed", %{conn: conn, admin: admin} do

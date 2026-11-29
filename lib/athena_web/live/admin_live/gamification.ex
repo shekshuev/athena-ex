@@ -360,15 +360,16 @@ defmodule AthenaWeb.AdminLive.Gamification do
           <.input field={@form[:is_active]} type="checkbox" label={gettext("Active")} />
 
           <div>
-            <label class="label">
-              <span class="label-text font-bold">{gettext("Rule (JSON)")}</span>
-            </label>
-            <textarea
+            <.input
+              type="textarea"
+              id="badge-rule-text"
+              label={gettext("Rule (JSON)")}
+              value={@rule_text}
               name="rule_text"
               rows="8"
               class="textarea textarea-bordered w-full font-mono text-xs"
               phx-debounce="500"
-            ><%= @rule_text %></textarea>
+            />
             <div
               :for={{msg, _opts} <- @form[:rule].errors || []}
               class="text-error text-xs font-bold mt-1"
@@ -390,8 +391,14 @@ defmodule AthenaWeb.AdminLive.Gamification do
         </div>
         <form phx-submit="test_rule" class="flex items-end gap-3">
           <div class="flex-1">
-            <label class="label"><span class="label-text">{gettext("Login")}</span></label>
-            <input name="login" type="text" class="input input-bordered w-full" required />
+            <.input
+              id="badge-test-login"
+              name="login"
+              type="text"
+              value=""
+              label={gettext("Login")}
+              required
+            />
           </div>
           <.button type="submit">{gettext("Test")}</.button>
         </form>

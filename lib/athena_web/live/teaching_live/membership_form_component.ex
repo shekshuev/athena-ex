@@ -165,9 +165,7 @@ defmodule AthenaWeb.TeachingLive.MembershipFormComponent do
     <div>
       <form id="membership-form" phx-submit="save" phx-target={@myself} class="flex flex-col gap-6">
         <div class="fieldset mb-2 w-full relative">
-          <label class="label">
-            <span class="label-text font-bold">{gettext("Search Students")}</span>
-          </label>
+          <.field_label>{gettext("Search Students")}</.field_label>
 
           <div :if={@selected_accounts != []} class="flex flex-wrap gap-2 mb-3">
             <%= for account <- @selected_accounts do %>

@@ -304,34 +304,35 @@ defmodule Athena.Content.Courses do
   completely untouched: this exists precisely so that a teacher can evolve
   a course (e.g. add new waterline-blocking tasks) for future cohorts
   without affecting cohorts who already completed the original.
+
+  The optional new code belongs to the copy. When omitted, the copy has no code.
   """
-  @spec duplicate_course(map(), String.t(), String.t()) ::
+  @spec duplicate_course(map(), String.t(), String.t(), String.t() | nil) ::
           {:ok, Course.t()} | {:error, Ecto.Changeset.t() | :forbidden | :not_found}
-  def duplicate_course(user, course_id, new_title) do
+  def duplicate_course(user, course_id, new_title, new_code \\ nil) do
     with {:ok, source_course} <- get_course(course_id),
          :ok <- check_course_write_rights(user, source_course) do
-      insert_course_copy(user, source_course, new_title)
+      changeset = duplicate_changeset(user, source_course, new_title, new_code)
+      insert_course_copy(user, source_course, changeset)
     end
   end
 
-  @doc false
-  defp insert_course_copy(user, source_course, new_title) do
-    attrs = %{
-      title: new_title,
-      description: source_course.description,
-      type: source_course.type,
-      owner_id: user.id,
-      source_course_id: source_course.id,
-      copy_status: :copying
-    }
+  @doc "Validates the proposed title and code for an authorized course copy."
+  def validate_course_copy(user, course_id, title, code) do
+    with {:ok, source} <- get_course(course_id),
+         :ok <- check_course_write_rights(user, source) do
+      changeset =
+        user
+        |> duplicate_changeset(source, title, code)
+        |> Ecto.Changeset.unsafe_validate_unique([:code, :type], Repo)
 
-    # Carried as a struct rather than through `cast/3`: duplicating a
-    # competition that was tuned away from the defaults must not quietly
-    # reset its ranking rules.
-    scoring = source_course.scoring
+      {:ok, changeset}
+    end
+  end
 
+  defp insert_course_copy(user, source_course, changeset) do
     Ecto.Multi.new()
-    |> Ecto.Multi.insert(:course, duplicate_changeset(attrs, scoring))
+    |> Ecto.Multi.insert(:course, changeset)
     |> Ecto.Multi.run(:job, fn _repo, %{course: new_course} ->
       %{new_course_id: new_course.id, source_course_id: source_course.id}
       |> CourseDeepCopy.new()
@@ -378,20 +379,17 @@ defmodule Athena.Content.Courses do
 
   def retry_course_copy(_user, %Course{}), do: {:error, :not_failed}
 
-  @doc false
-  defp duplicate_changeset(attrs, scoring) do
-    %Course{scoring: scoring}
-    |> Ecto.Changeset.cast(attrs, [
-      :title,
-      :description,
-      :type,
-      :owner_id,
-      :source_course_id,
-      :copy_status
-    ])
-    |> Ecto.Changeset.put_change(:status, :draft)
-    |> Ecto.Changeset.validate_required([:title, :type, :owner_id, :source_course_id])
-    |> Ecto.Changeset.validate_length(:title, min: 3, max: 255)
+  defp duplicate_changeset(user, source, title, code) do
+    %Course{
+      description: source.description,
+      type: source.type,
+      owner_id: user.id,
+      source_course_id: source.id,
+      copy_status: :copying,
+      status: :draft,
+      scoring: source.scoring
+    }
+    |> Course.changeset(%{title: title, code: code})
   end
 
   @doc """

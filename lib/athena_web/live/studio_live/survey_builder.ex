@@ -454,9 +454,9 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
         </div>
 
         <div>
-          <label class="mb-1.5 block text-xs font-bold uppercase tracking-wide text-base-content/50">
+          <.field_label class="mb-1.5 block uppercase tracking-wide text-base-content/50">
             {gettext("Question")}
-          </label>
+          </.field_label>
           <div
             id={"prompt-editor-#{@question.id}"}
             phx-hook="TiptapEditor"

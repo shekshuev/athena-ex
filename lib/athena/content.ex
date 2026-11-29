@@ -109,8 +109,10 @@ defmodule Athena.Content do
     end
   end
 
-  def duplicate_course(user, course_id, new_title) do
-    case Courses.duplicate_course(user, course_id, new_title) do
+  defdelegate validate_course_copy(user, course_id, title, code), to: Courses
+
+  def duplicate_course(user, course_id, new_title, new_code \\ nil) do
+    case Courses.duplicate_course(user, course_id, new_title, new_code) do
       {:ok, _course} = result ->
         Phoenix.PubSub.broadcast(Athena.PubSub, "user_courses:#{user.id}", :refresh_courses)
         result
