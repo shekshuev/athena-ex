@@ -32,9 +32,6 @@ msgstr ""
 msgid "enrollments"
 msgstr ""
 
-msgid "schedule"
-msgstr ""
-
 msgid "instructors"
 msgstr ""
 

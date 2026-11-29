@@ -227,12 +227,6 @@ msgstr "Роли"
 msgid "Roles & Policies"
 msgstr "Роли и политики"
 
-#: lib/athena_web/components/layouts/dashboard.html.heex:70
-#: lib/athena_web/live/learn_live/schedule.ex:8
-#, elixir-autogen, elixir-format
-msgid "Schedule"
-msgstr "Расписание"
-
 #: lib/athena_web/components/layouts/dashboard.html.heex:133
 #, elixir-autogen, elixir-format
 msgid "Studio"
@@ -259,11 +253,6 @@ msgstr "Настройки системы"
 #, elixir-autogen, elixir-format
 msgid "Teaching"
 msgstr "Преподавание"
-
-#: lib/athena_web/live/learn_live/schedule.ex:9
-#, elixir-autogen, elixir-format
-msgid "Upcoming classes, deadlines, and events."
-msgstr "Предстоящие занятия, дедлайны и события."
 
 #: lib/athena_web/components/layouts/dashboard.html.heex:279
 #: lib/athena_web/live/admin_live/users.ex:102

@@ -32,9 +32,6 @@ msgstr "Прогресс"
 msgid "enrollments"
 msgstr "Зачисления (Пользователи)"
 
-msgid "schedule"
-msgstr "Расписание"
-
 msgid "instructors"
 msgstr "Преподаватели"
 

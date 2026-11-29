@@ -18,7 +18,7 @@
 
 | Группа | Назначение | Основные пункты |
 |---|---|---|
-| :ui[Learn] | Всё, что относится к собственному обучению пользователя | :ui[My Learning], :ui[Schedule], :ui[My Files], :ui[Announcements], :ui[Messenger], :ui[Documentation] |
+| :ui[Learn] | Всё, что относится к собственному обучению пользователя | :ui[My Learning], :ui[My Files], :ui[Announcements], :ui[Messenger], :ui[Documentation] |
 | :ui[Studio] | Разработка учебного содержания | :ui[Course Manager], :ui[Competitions], :ui[Library], :ui[Surveys], :ui[Characters] |
 | :ui[Teaching] | Работа с учебными группами и проверка работ | :ui[Assignments], :ui[Cohorts], :ui[Teams], :ui[Instructors], :ui[Sprints] |
 | :ui[Admin] | Администрирование системы | :ui[Users], :ui[Roles], :ui[Files], :ui[Announcements], :ui[System Settings], :ui[Badges] |

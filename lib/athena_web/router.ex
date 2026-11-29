@@ -110,7 +110,6 @@ defmodule AthenaWeb.Router do
 
       scope "/learn", LearnLive do
         live "/", Index, :index
-        live "/schedule", Schedule, :index
         live "/courses/:id", Course, :index
         live "/courses/:id/play", Player, :play
         live "/courses/:id/play/:section_id", Player, :play

@@ -18,7 +18,7 @@ The system's areas are collected in the sidebar in four groups. A menu item is v
 
 | Group | Purpose | Main items |
 |---|---|---|
-| :ui[Learn] | Everything to do with the user's own learning | :ui[My Learning], :ui[Schedule], :ui[My Files], :ui[Announcements], :ui[Messenger], :ui[Documentation] |
+| :ui[Learn] | Everything to do with the user's own learning | :ui[My Learning], :ui[My Files], :ui[Announcements], :ui[Messenger], :ui[Documentation] |
 | :ui[Studio] | Authoring of learning content | :ui[Course Manager], :ui[Competitions], :ui[Library], :ui[Surveys], :ui[Characters] |
 | :ui[Teaching] | Work with groups and marking | :ui[Assignments], :ui[Cohorts], :ui[Teams], :ui[Instructors], :ui[Sprints] |
 | :ui[Admin] | System administration | :ui[Users], :ui[Roles], :ui[Files], :ui[Announcements], :ui[System Settings], :ui[Badges] |
