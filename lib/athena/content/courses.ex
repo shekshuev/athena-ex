@@ -15,15 +15,32 @@ defmodule Athena.Content.Courses do
   @competition_dashboard_window_days 30
 
   @doc """
-  Retrieves a paginated list of active (non-deleted) courses, scoped by user permissions.
+  Retrieves a paginated list of active (non-deleted) courses, scoped by user
+  permissions.
+
+  When `search` is present in `params`, matches courses where the title OR code
+  contains the search term (case-insensitive).
   """
   @spec list_courses(map(), map()) ::
           {:ok, {[Course.t()], Flop.Meta.t()}} | {:error, Flop.Meta.t()}
   def list_courses(user, params \\ %{}) do
-    Course
-    |> where([c], is_nil(c.deleted_at))
-    |> scope_course_reads(user)
-    |> Flop.validate_and_run(params, for: Course)
+    search = Map.get(params, "search", "")
+
+    query =
+      Course
+      |> where([c], is_nil(c.deleted_at))
+      |> scope_course_reads(user)
+
+    query =
+      if is_binary(search) and search != "" do
+        term = "%#{search}%"
+        where(query, [c], ilike(c.title, ^term) or ilike(c.code, ^term))
+      else
+        query
+      end
+
+    flop_params = Map.drop(params, ["search"])
+    Flop.validate_and_run(query, flop_params, for: Course)
   end
 
   @doc """
@@ -375,7 +392,6 @@ defmodule Athena.Content.Courses do
     |> Ecto.Changeset.put_change(:status, :draft)
     |> Ecto.Changeset.validate_required([:title, :type, :owner_id, :source_course_id])
     |> Ecto.Changeset.validate_length(:title, min: 3, max: 255)
-    |> Ecto.Changeset.unique_constraint(:title, name: :courses_title_index)
   end
 
   @doc """

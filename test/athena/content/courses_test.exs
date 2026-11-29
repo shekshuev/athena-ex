@@ -83,6 +83,54 @@ defmodule Athena.Content.CoursesTest do
       assert hd(courses).id == my_course.id
       assert meta.total_count == 1
     end
+
+    test "filters by title (case-insensitive)", %{admin: admin} do
+      insert(:course, title: "Advanced Elixir")
+      insert(:course, title: "Elixir Basics")
+      insert(:course, title: "Ruby on Rails")
+
+      {:ok, {courses, _meta}} = Courses.list_courses(admin, %{"search" => "elixir"})
+
+      assert length(courses) == 2
+    end
+
+    test "filters by code (case-insensitive)", %{admin: admin} do
+      insert(:course, title: "Math 101", code: "MATH-101")
+      insert(:course, title: "Physics 101", code: "PHYS-101")
+      insert(:course, title: "Chemistry", code: nil)
+
+      {:ok, {courses, _meta}} = Courses.list_courses(admin, %{"search" => "math"})
+
+      assert length(courses) == 1
+      assert hd(courses).code == "MATH-101"
+    end
+
+    test "search matches title OR code", %{admin: admin} do
+      insert(:course, title: "Advanced Elixir", code: "ELX-ADV")
+      insert(:course, title: "Ruby on Rails", code: "ROR-101")
+      insert(:course, title: "Python Basics", code: nil)
+
+      # Search by title substring
+      {:ok, {courses, _meta}} = Courses.list_courses(admin, %{"search" => "ruby"})
+      assert length(courses) == 1
+
+      # Search by code substring
+      {:ok, {courses, _meta}} = Courses.list_courses(admin, %{"search" => "elx"})
+      assert length(courses) == 1
+
+      # Search matches both title and code courses
+      {:ok, {courses, _meta}} = Courses.list_courses(admin, %{"search" => "advanced"})
+      assert length(courses) == 1
+    end
+
+    test "search excludes soft-deleted courses", %{admin: admin} do
+      insert(:course, title: "Active Course", code: "ACT-001")
+      insert(:course, title: "Deleted Course", code: "DEL-001", deleted_at: DateTime.utc_now())
+
+      {:ok, {courses, _meta}} = Courses.list_courses(admin, %{"search" => "deleted"})
+
+      assert courses == []
+    end
   end
 
   describe "list_accessible_course_ids/1" do
@@ -165,15 +213,6 @@ defmodule Athena.Content.CoursesTest do
     test "returns error changeset with invalid attributes", %{admin: admin} do
       assert {:error, changeset} = Courses.create_course(admin, %{"title" => ""})
       assert "can't be blank" in errors_on(changeset).title
-    end
-
-    test "enforces unique title constraint", %{admin: admin} do
-      insert(:course, title: "Unique Course")
-
-      assert {:error, changeset} =
-               Courses.create_course(admin, %{"title" => "Unique Course"})
-
-      assert "has already been taken" in errors_on(changeset).title
     end
 
     test "returns forbidden if user lacks create permission", %{student: student} do

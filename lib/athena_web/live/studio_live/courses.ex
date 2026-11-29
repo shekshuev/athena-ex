@@ -56,16 +56,10 @@ defmodule AthenaWeb.StudioLive.Courses do
     end
   end
 
-  defp type_filters("") do
-    %{"0" => %{"field" => "type", "op" => "==", "value" => "standard"}}
-  end
+  defp type_filters(""), do: %{"0" => %{"field" => "type", "op" => "==", "value" => "standard"}}
 
-  defp type_filters(search) do
-    %{
-      "0" => %{"field" => "type", "op" => "==", "value" => "standard"},
-      "1" => %{"field" => "title", "op" => "ilike_and", "value" => search}
-    }
-  end
+  defp type_filters(_search),
+    do: %{"0" => %{"field" => "type", "op" => "==", "value" => "standard"}}
 
   defp apply_action(socket, :index, _params) do
     assign(socket, page_title: gettext("Courses"), course: nil)
@@ -280,14 +274,7 @@ defmodule AthenaWeb.StudioLive.Courses do
       "page_size" => socket.assigns.meta.page_size
     }
 
-    flop_params =
-      if params["search"] != "" do
-        Map.put(params, "filters", %{
-          "0" => %{"field" => "title", "op" => "ilike_and", "value" => params["search"]}
-        })
-      else
-        params
-      end
+    flop_params = Map.put(params, "filters", type_filters(socket.assigns.search))
 
     case Content.list_courses(socket.assigns.current_user, flop_params) do
       {:ok, {courses, meta}} ->
@@ -628,7 +615,7 @@ defmodule AthenaWeb.StudioLive.Courses do
         show={@course_to_duplicate != nil}
         title={
           gettext("Duplicate Course: %{title}",
-            title: if(@course_to_duplicate, do: @course_to_duplicate.title, else: "")
+            title: course_label(@course_to_duplicate)
           )
         }
         on_cancel={JS.push("cancel_duplicate")}
@@ -677,6 +664,10 @@ defmodule AthenaWeb.StudioLive.Courses do
 
   defp copy_status_tone(:copying), do: "info"
   defp copy_status_tone(:failed), do: "error"
+
+  defp course_label(nil), do: ""
+  defp course_label(%Course{title: title, code: nil}), do: title
+  defp course_label(%Course{title: title, code: code}), do: "#{title} (#{code})"
 
   defp changeset_error_message(changeset) do
     changeset

@@ -62,16 +62,11 @@ defmodule AthenaWeb.StudioLive.Competitions do
     end
   end
 
-  defp type_filters("") do
-    %{"0" => %{"field" => "type", "op" => "==", "value" => "competition"}}
-  end
+  defp type_filters(""),
+    do: %{"0" => %{"field" => "type", "op" => "==", "value" => "competition"}}
 
-  defp type_filters(search) do
-    %{
-      "0" => %{"field" => "type", "op" => "==", "value" => "competition"},
-      "1" => %{"field" => "title", "op" => "ilike_and", "value" => search}
-    }
-  end
+  defp type_filters(_search),
+    do: %{"0" => %{"field" => "type", "op" => "==", "value" => "competition"}}
 
   defp apply_action(socket, :index, _params) do
     assign(socket, page_title: gettext("Competitions"), course: nil)
@@ -645,7 +640,7 @@ defmodule AthenaWeb.StudioLive.Competitions do
         show={@course_to_duplicate != nil}
         title={
           gettext("Duplicate Competition: %{title}",
-            title: if(@course_to_duplicate, do: @course_to_duplicate.title, else: "")
+            title: course_label(@course_to_duplicate)
           )
         }
         on_cancel={JS.push("cancel_duplicate")}
@@ -695,6 +690,10 @@ defmodule AthenaWeb.StudioLive.Competitions do
   defp status_tone(:archived), do: "error"
   defp copy_status_tone(:copying), do: "info"
   defp copy_status_tone(:failed), do: "error"
+
+  defp course_label(nil), do: ""
+  defp course_label(%Course{title: title, code: nil}), do: title
+  defp course_label(%Course{title: title, code: code}), do: "#{title} (#{code})"
 
   defp changeset_error_message(changeset) do
     changeset
