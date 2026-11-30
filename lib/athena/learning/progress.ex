@@ -156,6 +156,14 @@ defmodule Athena.Learning.Progress do
   LiveViews' `submit_and_exit/4`.
   """
   @spec maybe_complete_from_submission(Submission.t()) :: :ok
+  def maybe_complete_from_submission(%Submission{origin: :daily_challenge} = submission) do
+    if submission.status in [:accepted, :graded] and submission.score == 100 do
+      broadcast_block_completed(submission.account_id, nil, submission.block_id, :daily_challenge)
+    end
+
+    :ok
+  end
+
   def maybe_complete_from_submission(%Submission{parent_submission_id: nil} = submission) do
     with {:ok, block} <- Content.get_block_header(submission.block_id),
          true <- block_solved?(block, submission),
@@ -191,7 +199,7 @@ defmodule Athena.Learning.Progress do
   end
 
   @doc false
-  defp broadcast_block_completed(account_id, cohort_id, block_id) do
+  defp broadcast_block_completed(account_id, cohort_id, block_id, origin \\ :regular) do
     block_type =
       case Content.get_block_header(block_id) do
         {:ok, block} -> block.type
@@ -202,7 +210,13 @@ defmodule Athena.Learning.Progress do
       Athena.PubSub,
       "learning_events",
       {:block_completed,
-       %{account_id: account_id, cohort_id: cohort_id, block_id: block_id, block_type: block_type}}
+       %{
+         account_id: account_id,
+         cohort_id: cohort_id,
+         block_id: block_id,
+         block_type: block_type,
+         origin: origin
+       }}
     )
   end
 

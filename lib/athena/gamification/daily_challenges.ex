@@ -153,7 +153,9 @@ defmodule Athena.Gamification.DailyChallenges do
       block_type: Map.get(payload, :block_type)
     })
 
-    tag_submission(challenge.account_id, challenge.block_id, Map.get(payload, :cohort_id))
+    if Map.get(payload, :origin) != :daily_challenge do
+      tag_submission(challenge.account_id, challenge.block_id, Map.get(payload, :cohort_id))
+    end
 
     :ok
   end

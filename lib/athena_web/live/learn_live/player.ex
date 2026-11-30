@@ -2212,6 +2212,9 @@ defmodule AthenaWeb.LearnLive.Player do
   end
 
   @impl true
+  def handle_info({:submission_updated, %{origin: :daily_challenge}}, socket),
+    do: {:noreply, socket}
+
   def handle_info({:submission_updated, submission} = message, socket) do
     if InteractionPolicy.block_readonly?(submission.block_id) do
       {:noreply, request_refresh(socket, :content)}

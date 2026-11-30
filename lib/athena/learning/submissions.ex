@@ -410,7 +410,12 @@ defmodule Athena.Learning.Submissions do
     account_id = Ecto.Changeset.get_field(changeset, :account_id)
     cohort_id = Ecto.Changeset.get_field(changeset, :cohort_id)
 
-    Map.get(submission_locks(account_id, [block_id], cohort_id), block_id)
+    lock = Map.get(submission_locks(account_id, [block_id], cohort_id), block_id)
+
+    case {lock, Ecto.Changeset.get_field(changeset, :origin)} do
+      {:passed, :daily_challenge} -> nil
+      {lock, _origin} -> lock
+    end
   end
 
   @doc "Submission restrictions, separate from which attempt is shown. Loads no content."

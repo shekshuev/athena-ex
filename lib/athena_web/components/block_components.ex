@@ -65,6 +65,7 @@ defmodule AthenaWeb.BlockComponents do
   attr :pending_file_urls, :map, default: %{}
   attr :draft, :map, default: nil
   attr :hide_submit, :boolean, default: false
+  attr :run_with_form, :boolean, default: false
   attr :submission_locked, :boolean, default: false
   attr :editor_revision, :string, default: "static"
 
@@ -106,6 +107,7 @@ defmodule AthenaWeb.BlockComponents do
             submission={@submission}
             draft={@draft}
             hide_submit={@hide_submit}
+            run_with_form={@run_with_form}
             submission_locked={@submission_locked}
             editor_revision={@editor_revision}
             render_prompt_as_image={@render_prompt_as_image}
@@ -668,8 +670,10 @@ defmodule AthenaWeb.BlockComponents do
             <div class="flex items-center gap-3">
               <button
                 :if={@mode == :play or (@mode == :review and @hide_submit)}
-                type="button"
-                phx-click="run_code"
+                type={if @run_with_form, do: "submit", else: "button"}
+                name={if @run_with_form, do: "action"}
+                value={if @run_with_form, do: "run"}
+                phx-click={unless @run_with_form, do: "run_code"}
                 phx-value-block_id={@block.id}
                 class="btn btn-outline btn-sm"
                 disabled={@is_processing || @submission_locked}
