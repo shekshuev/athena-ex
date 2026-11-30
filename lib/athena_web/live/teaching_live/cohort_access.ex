@@ -349,9 +349,9 @@ defmodule AthenaWeb.TeachingLive.CohortAccess do
         <input type="hidden" name="resource_id" value={@resource_id} />
 
         <div class="mb-6">
-          <label class="block text-xs font-bold text-base-content/70 mb-2">
+          <.field_label class="block text-base-content/70 mb-2">
             {gettext("Visibility Override")}
-          </label>
+          </.field_label>
           <div class="flex gap-2">
             <%= for {label, val} <- [{gettext("Inherit"), ""}, {gettext("Visible"), "enrolled"}, {gettext("Restricted"), "restricted"}, {gettext("Hidden"), "hidden"}] do %>
               <label class="cursor-pointer flex-1">

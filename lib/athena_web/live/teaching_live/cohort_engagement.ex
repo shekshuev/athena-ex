@@ -399,9 +399,9 @@ defmodule AthenaWeb.TeachingLive.CohortEngagement do
 
               <div class="flex flex-wrap items-center gap-2">
                 <form phx-change="change_student" class="flex items-center gap-2">
-                  <label for="lens-select" class="text-xs font-bold text-base-content/50">
+                  <.field_label for="lens-select" class="text-base-content/50">
                     {gettext("Looking at")}
-                  </label>
+                  </.field_label>
                   <select
                     id="lens-select"
                     name="account_id"

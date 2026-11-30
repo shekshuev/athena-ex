@@ -9,7 +9,7 @@
     ]}
   >
     <button
-      phx-click={JS.toggle_class("is-collapsed", to: "#main-sidebar")}
+      phx-click={JS.dispatch("athena:toggle-sidebar", to: "#main-sidebar")}
       class="absolute -right-3 top-10 z-60 hidden lg:flex btn btn-square btn-xs btn-primary border border-base-300 items-center justify-center"
     >
       <.icon
@@ -58,16 +58,6 @@
               <.icon name="hero-book-open" class="size-6 shrink-0" />
               <span class="group-[.is-collapsed]/sidebar:hidden font-bold truncate">
                 {gettext("My Learning")}
-              </span>
-            </div>
-          </.link>
-        </li>
-        <li>
-          <.link navigate={~p"/learn/schedule"} class="flex items-center">
-            <div class="flex items-center gap-2">
-              <.icon name="hero-calendar" class="size-6 shrink-0" />
-              <span class="group-[.is-collapsed]/sidebar:hidden font-bold truncate">
-                {gettext("Schedule")}
               </span>
             </div>
           </.link>

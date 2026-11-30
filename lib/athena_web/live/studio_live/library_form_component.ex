@@ -220,20 +220,15 @@ defmodule AthenaWeb.StudioLive.LibraryFormComponent do
             required
           />
 
-          <div class="form-control mb-2 w-full">
-            <label for="tags_string" class="label">
-              <span class="label-text font-bold">{gettext("Tags (comma separated)")}</span>
-            </label>
-            <input
-              type="text"
-              name="tags_string"
-              id="tags_string"
-              value={@tags_string}
-              class="input input-bordered w-full"
-              placeholder="elixir, hard, quiz"
-              phx-debounce="500"
-            />
-          </div>
+          <.input
+            type="text"
+            name="tags_string"
+            id="tags_string"
+            value={@tags_string}
+            label={gettext("Tags (comma separated)")}
+            placeholder="elixir, hard, quiz"
+            phx-debounce="500"
+          />
         </div>
         <div class="shrink-0 p-6 border-t border-base-200 bg-base-100 flex justify-end gap-3">
           <.button variant="ghost" patch={@patch}>{gettext("Cancel")}</.button>

@@ -32,6 +32,7 @@ defmodule Athena.Learning.Cohorts do
       `many_to_many` cannot be expressed as a Flop filter, so it is joined in
       here, before `Flop.validate_and_run/3`, which keeps the page counts
       consistent with the filter.
+    * `:course_id` - only cohorts with an enrollment in the selected course.
   """
   @spec list_cohorts(map(), map(), keyword()) ::
           {:ok, {[Cohort.t()], Flop.Meta.t()}} | {:error, Flop.Meta.t()}
@@ -40,6 +41,7 @@ defmodule Athena.Learning.Cohorts do
       from(c in Cohort)
       |> scope_cohort_reads(user)
       |> filter_by_instructor(Keyword.get(opts, :instructor_id))
+      |> filter_by_course(Keyword.get(opts, :course_id))
 
     case Flop.validate_and_run(base_query, params, for: Cohort) do
       {:ok, {cohorts, meta}} ->
@@ -59,6 +61,17 @@ defmodule Athena.Learning.Cohorts do
       join: ci in CohortInstructor,
       on: ci.cohort_id == c.id,
       where: ci.instructor_id == ^instructor_id
+  end
+
+  defp filter_by_course(query, nil), do: query
+
+  defp filter_by_course(query, course_id) do
+    enrolled_cohorts =
+      from e in Enrollment,
+        where: e.course_id == ^course_id and not is_nil(e.cohort_id),
+        select: e.cohort_id
+
+    where(query, [c], c.id in subquery(enrolled_cohorts))
   end
 
   @doc """
@@ -352,6 +365,8 @@ defmodule Athena.Learning.Cohorts do
   def list_cohort_memberships(cohort_id, params \\ %{}) do
     case CohortMembership
          |> where(cohort_id: ^cohort_id)
+         |> join(:left, [m], a in Athena.Identity.Account, on: a.id == m.account_id, as: :account)
+         |> join(:left, [account: a], p in assoc(a, :profile), as: :profile)
          |> Flop.validate_and_run(params, for: CohortMembership) do
       {:ok, {memberships, meta}} ->
         {:ok, {enrich_memberships_with_accounts(memberships), meta}}

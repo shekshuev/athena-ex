@@ -47,6 +47,57 @@ defmodule AthenaWeb.TeachingLive.CohortsTest do
     end
   end
 
+  for {page, group_type, course_type} <-
+        [{"cohorts", :academic, :standard}, {"teams", :team, :competition}] do
+    @tag page: page, group_type: group_type, course_type: course_type
+    test "#{page} filters by a title search, keeps the selection in the URL and clears it",
+         %{conn: conn, page: page, group_type: group_type, course_type: course_type} do
+      role =
+        insert(:role,
+          permissions: ["cohorts.read", "teams.read", "courses.read", "competitions.read"],
+          policies: %{"courses.read" => ["own_only"], "competitions.read" => ["own_only"]}
+        )
+
+      teacher = insert(:account, role: role)
+      conn = init_test_session(conn, %{"account_id" => teacher.id})
+      matching = insert(:cohort, type: group_type)
+      other = insert(:cohort, type: group_type)
+      course = insert(:course, owner_id: teacher.id, type: course_type, title: "Atlas selected")
+      private = insert(:course, type: course_type, title: "Atlas private")
+      other_type = if course_type == :standard, do: :competition, else: :standard
+      insert(:course, owner_id: teacher.id, type: other_type, title: "Atlas other type")
+      insert(:enrollment, course_id: course.id, cohort_id: matching.id)
+      insert(:enrollment, course_id: private.id, cohort_id: other.id)
+      unaffiliated = insert(:account)
+      insert(:enrollment, course_id: course.id, account_id: unaffiliated.id)
+
+      path = "/teaching/#{page}"
+      {:ok, lv, _html} = live(conn, path <> "?page_size=20")
+      selector = "##{page}-course-filter"
+      lv |> form(selector <> "-search", %{"query" => "Atlas"}) |> render_change()
+
+      assert has_element?(lv, selector <> "-results a", course.title)
+      refute has_element?(lv, selector <> "-results a", private.title)
+      refute has_element?(lv, selector <> "-results a", "Atlas other type")
+      lv |> element(selector <> "-results a", course.title) |> render_click()
+
+      query =
+        lv |> assert_patch() |> URI.parse() |> Map.fetch!(:query) |> Plug.Conn.Query.decode()
+
+      assert %{"course_id" => id, "page" => "1", "page_size" => "20"} = query
+      assert id == course.id
+      assert has_element?(lv, "##{page} tr", matching.name)
+      refute has_element?(lv, "##{page} tr", other.name)
+
+      lv |> element("a", "Name") |> render_click()
+      assert URI.decode(assert_patch(lv)) =~ "course_id=#{course.id}"
+
+      lv |> element(selector <> "-clear") |> render_click()
+      refute assert_patch(lv) =~ "course_id="
+      assert has_element?(lv, "##{page} tr", other.name)
+    end
+  end
+
   describe "Cohorts page (Pagination & Sorting)" do
     test "changes page size and updates URL", %{conn: conn} do
       {:ok, lv, _html} = live(conn, ~p"/teaching/cohorts")

@@ -2000,6 +2000,7 @@ defmodule AthenaWeb.StudioLive.Builder do
             viewing_parent_id={@viewing_parent_id}
             role={@role}
             course={@course}
+            close_path={courses_index_path(@course)}
           />
         </div>
       </div>
@@ -2123,7 +2124,11 @@ defmodule AthenaWeb.StudioLive.Builder do
         title={gettext("Move to...")}
         on_cancel={JS.push("cancel_move_block")}
       >
-        <div class="max-h-[60vh] overflow-y-auto -mx-6 px-6 py-2">
+        <div
+          id="move-block-scroll"
+          phx-hook="ScrollToCurrentSection"
+          class="max-h-[60vh] overflow-y-auto -mx-6 px-6 py-2"
+        >
           <.folder_tree_options
             sections={@sections}
             moving_section_id={@active_section_id}
@@ -2424,9 +2429,9 @@ defmodule AthenaWeb.StudioLive.Builder do
 
   Shared by the section and block "Move to..." modals - `event` picks
   which `phx-click` a row fires (`move_section` or `move_block`);
-  `moving_section_id` is the id to exclude from the list, which for the
-  block modal is the block's *current* section (not a section actually
-  being moved).
+  `moving_section_id` identifies the section being moved or the block's
+  current section. The block modal marks that section and keeps its
+  children available as destinations.
   """
   attr :sections, :list, required: true
   attr :moving_section_id, :string, default: nil
@@ -2436,8 +2441,20 @@ defmodule AthenaWeb.StudioLive.Builder do
   def folder_tree_options(assigns) do
     ~H"""
     <div class="space-y-0.5">
-      <div :for={section <- @sections}>
-        <%= if section.id != @moving_section_id do %>
+      <div
+        :for={section <- @sections}
+        :if={section.id != @moving_section_id or @event == "move_block"}
+      >
+        <%= if section.id == @moving_section_id do %>
+          <div
+            aria-current="location"
+            class="w-full px-3 py-2 rounded-sm flex items-center gap-2 text-sm bg-primary/10 text-primary"
+            style={"padding-left: #{(@level * 1.5) + 0.75}rem;"}
+          >
+            <.icon name="hero-folder" class="size-4 shrink-0" />
+            <span class="truncate">{section.title}</span>
+          </div>
+        <% else %>
           <.button
             type="button"
             phx-click={@event}
@@ -2451,15 +2468,15 @@ defmodule AthenaWeb.StudioLive.Builder do
             />
             <span class="truncate">{section.title}</span>
           </.button>
-
-          <.folder_tree_options
-            :if={section.children != []}
-            sections={section.children}
-            moving_section_id={@moving_section_id}
-            event={@event}
-            level={@level + 1}
-          />
         <% end %>
+
+        <.folder_tree_options
+          :if={section.children != []}
+          sections={section.children}
+          moving_section_id={@moving_section_id}
+          event={@event}
+          level={@level + 1}
+        />
       </div>
     </div>
     """

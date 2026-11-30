@@ -565,6 +565,26 @@ defmodule AthenaWeb.CoreComponents do
     """
   end
 
+  @doc "Renders a compact caption for a form control or group of controls."
+  attr :for, :string, default: nil
+  attr :wrap, :boolean, default: false, doc: "whether the slot contains the control"
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def field_label(assigns) do
+    assigns = assign(assigns, :class, ["label text-xs font-bold", assigns.class])
+
+    ~H"""
+    <%= if @for || @wrap do %>
+      <label for={@for} class={@class}>
+        {render_slot(@inner_block)}
+      </label>
+    <% else %>
+      <span class={@class}>{render_slot(@inner_block)}</span>
+    <% end %>
+    """
+  end
+
   @doc """
   Renders an input with label and error messages.
 
@@ -645,7 +665,7 @@ defmodule AthenaWeb.CoreComponents do
 
     ~H"""
     <fieldset class="fieldset mb-2 w-full">
-      <label class="label cursor-pointer justify-start gap-3 whitespace-normal">
+      <.field_label wrap class="cursor-pointer justify-start gap-3 whitespace-normal">
         <input
           type="hidden"
           name={@name}
@@ -666,8 +686,8 @@ defmodule AthenaWeb.CoreComponents do
           ]}
           {@rest}
         />
-        <span class="label-text font-bold">{@label}</span>
-      </label>
+        <span :if={@label}>{@label}</span>
+      </.field_label>
       <.error :for={msg <- @errors}>{msg}</.error>
     </fieldset>
     """
@@ -676,9 +696,7 @@ defmodule AthenaWeb.CoreComponents do
   def input(%{type: "select"} = assigns) do
     ~H"""
     <fieldset class="fieldset mb-2 w-full">
-      <label :if={@label} for={@id} class="label">
-        <span class="label-text font-bold">{@label}</span>
-      </label>
+      <.field_label :if={@label} for={@id}>{@label}</.field_label>
       <select
         id={@id}
         name={@name}
@@ -704,9 +722,7 @@ defmodule AthenaWeb.CoreComponents do
   def input(%{type: "textarea"} = assigns) do
     ~H"""
     <fieldset class="fieldset mb-2 w-full">
-      <label :if={@label} for={@id} class="label">
-        <span class="label-text font-bold">{@label}</span>
-      </label>
+      <.field_label :if={@label} for={@id}>{@label}</.field_label>
       <textarea
         id={@id}
         name={@name}
@@ -762,9 +778,7 @@ defmodule AthenaWeb.CoreComponents do
   def input(assigns) do
     ~H"""
     <fieldset class="fieldset mb-2 w-full">
-      <label :if={@label} for={@id} class="label">
-        <span class="label-text font-bold">{@label}</span>
-      </label>
+      <.field_label :if={@label} for={@id}>{@label}</.field_label>
       <input
         type={@type}
         name={@name}
@@ -858,9 +872,7 @@ defmodule AthenaWeb.CoreComponents do
 
     ~H"""
     <fieldset class="fieldset mb-2 w-full">
-      <label :if={@label} for={"#{@id}-trigger"} class="label">
-        <span class="label-text font-bold">{@label}</span>
-      </label>
+      <.field_label :if={@label} for={"#{@id}-trigger"}>{@label}</.field_label>
       <.date_picker_control
         id={@id}
         name={@name}
@@ -1110,9 +1122,7 @@ defmodule AthenaWeb.CoreComponents do
 
     ~H"""
     <fieldset class="fieldset mb-2 w-full">
-      <label :if={@label} for={@id} class="label">
-        <span class="label-text font-bold">{@label}</span>
-      </label>
+      <.field_label :if={@label} for={@id}>{@label}</.field_label>
       <.time_picker_control
         id={@id}
         name={@name}
@@ -1338,9 +1348,7 @@ defmodule AthenaWeb.CoreComponents do
 
     ~H"""
     <fieldset class="fieldset mb-2 w-full">
-      <label :if={@label} for={"#{@id}-date-trigger"} class="label">
-        <span class="label-text font-bold">{@label}</span>
-      </label>
+      <.field_label :if={@label} for={"#{@id}-date-trigger"}>{@label}</.field_label>
       <div id={"#{@id}-wrap"} phx-hook=".DateTimePicker" class="flex gap-2">
         <input type="hidden" id={@id} name={@name} value={@value} data-role="value" />
 

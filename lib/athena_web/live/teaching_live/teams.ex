@@ -14,6 +14,7 @@ defmodule AthenaWeb.TeachingLive.Teams do
   alias Athena.Learning.Cohort
   alias Athena.Identity
   alias AthenaWeb.TeachingLive.TeamFormComponent
+  alias AthenaWeb.TeachingLive.CourseFilterComponent
   import AthenaWeb.TeachingLive.InstructorComponents
 
   on_mount {AthenaWeb.Hooks.Permission, "teams.read"}
@@ -31,15 +32,29 @@ defmodule AthenaWeb.TeachingLive.Teams do
   def handle_params(params, _url, socket) do
     search = Map.get(params, "search", "")
     instructor_id = Map.get(params, "instructor_id", "")
+
+    selected_course =
+      CourseFilterComponent.selected_course(
+        socket.assigns.current_user,
+        params["course_id"],
+        :competition
+      )
+
     flop_params = Map.put(params, "filters", type_filters(search))
 
     case Learning.list_cohorts(socket.assigns.current_user, flop_params,
-           instructor_id: instructor_id
+           instructor_id: instructor_id,
+           course_id: selected_course && selected_course.id
          ) do
       {:ok, {cohorts, meta}} ->
         socket =
           socket
-          |> assign(meta: meta, search: search, instructor_id: instructor_id)
+          |> assign(
+            meta: meta,
+            search: search,
+            instructor_id: instructor_id,
+            selected_course: selected_course
+          )
           |> stream(:cohorts, cohorts, reset: true)
           |> apply_action(socket.assigns.live_action, params)
 
@@ -215,6 +230,15 @@ defmodule AthenaWeb.TeachingLive.Teams do
 
       <% path_fn = fn overrides -> ~p"/teaching/teams?#{build_query_params(assigns, overrides)}" end %>
 
+      <.live_component
+        module={CourseFilterComponent}
+        id="teams-course-filter"
+        current_user={@current_user}
+        course_type={:competition}
+        selected_course={@selected_course}
+        path_fn={fn id -> path_fn.(%{"course_id" => id, "page" => 1}) end}
+      />
+
       <.table id="teams" rows={@streams.cohorts} meta={@meta} path_fn={path_fn}>
         <:col :let={{_id, cohort}} label={gettext("Name")} sort="name">
           <span class="font-bold text-primary">{cohort.name}</span>
@@ -324,6 +348,7 @@ defmodule AthenaWeb.TeachingLive.Teams do
     %{
       "search" => assigns.search,
       "instructor_id" => assigns.instructor_id,
+      "course_id" => assigns.selected_course && assigns.selected_course.id,
       "page" => meta.current_page,
       "page_size" => meta.page_size,
       "order_by" => order_by,

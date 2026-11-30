@@ -31,12 +31,12 @@ defmodule Athena.Content.SearchTest do
     block =
       searchable(
         ctx.section,
-        String.duplicate("Unrelated introduction. ", 100) <> "Программирование компьютеров"
+        String.duplicate("Unrelated introduction. ", 100) <> "Programming computers"
       )
 
-    assert {:ok, %{items: [item]}} = Content.search_blocks(ctx.user, "програмирование")
+    assert {:ok, %{items: [item]}} = Content.search_blocks(ctx.user, "programing")
     assert item.block_id == block.id
-    assert snippet(item) =~ "Программирование"
+    assert snippet(item) =~ "Programming"
     refute Enum.any?(item.snippet, & &1.match?)
   end
 

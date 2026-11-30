@@ -24,7 +24,12 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponent do
         <h3 class="font-bold text-sm uppercase tracking-wider text-base-content/70">
           {gettext("Navigation")}
         </h3>
-        <.link navigate={~p"/studio/courses"} class="btn btn-ghost btn-xs btn-square">
+        <.link
+          id="close-builder"
+          navigate={@close_path}
+          aria-label={gettext("Close")}
+          class="btn btn-ghost btn-xs btn-square"
+        >
           <.icon name="hero-x-mark" class="size-4" />
         </.link>
       </div>

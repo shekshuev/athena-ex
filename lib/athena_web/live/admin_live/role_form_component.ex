@@ -155,7 +155,7 @@ defmodule AthenaWeb.AdminLive.RoleFormComponent do
 
               <div class="grid grid-cols-1 gap-3">
                 <div :for={perm <- perms} class="flex items-center justify-between p-1 rounded-md">
-                  <label class="label cursor-pointer justify-start gap-3">
+                  <.field_label wrap class="cursor-pointer justify-start gap-3">
                     <input
                       type="checkbox"
                       id={"checkbox-#{perm}"}
@@ -164,10 +164,8 @@ defmodule AthenaWeb.AdminLive.RoleFormComponent do
                       checked={perm in (@form[:permissions].value || [])}
                       class="checkbox checkbox-sm checkbox-primary"
                     />
-                    <span class="label-text font-bold">
-                      {perm_label(perm)}
-                    </span>
-                  </label>
+                    <span>{perm_label(perm)}</span>
+                  </.field_label>
 
                   <div
                     :if={perm in (@form[:permissions].value || []) and supports_policies?(perm)}

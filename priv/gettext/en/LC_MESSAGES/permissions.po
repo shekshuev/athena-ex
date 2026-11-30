@@ -32,9 +32,6 @@ msgstr "Progress"
 msgid "enrollments"
 msgstr "Enrollments"
 
-msgid "schedule"
-msgstr "Schedule"
-
 msgid "instructors"
 msgstr "Instructors"
 

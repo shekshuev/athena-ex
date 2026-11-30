@@ -30,7 +30,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: nil,
           active_section_id: nil,
           role: :owner,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       assert html =~ "No sections yet. Create your first one!"
@@ -50,7 +51,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: nil,
           active_section_id: "uuid-1",
           role: :owner,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       assert html =~ "Intro to Elixir"
@@ -82,7 +84,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: "uuid-parent",
           active_section_id: nil,
           role: :owner,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       assert html =~ "Child Lesson"
@@ -106,7 +109,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: "uuid-empty",
           active_section_id: nil,
           role: :owner,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       assert html =~ "This folder is empty."
@@ -125,7 +129,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: nil,
           active_section_id: nil,
           role: :writer,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       assert html =~ "Add Section"
@@ -143,7 +148,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: nil,
           active_section_id: nil,
           role: :reader,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       refute html =~ "Add Section"
@@ -162,7 +168,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: nil,
           active_section_id: nil,
           role: :owner,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       assert html =~ "open_quick_nav"
@@ -179,7 +186,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: nil,
           active_section_id: nil,
           role: :owner,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       refute html =~ "phx-click=\"drill_up\""
@@ -195,7 +203,8 @@ defmodule AthenaWeb.StudioLive.Builder.StructureSidebarComponentTest do
           viewing_parent_id: "uuid-p",
           active_section_id: nil,
           role: :owner,
-          course: course
+          course: course,
+          close_path: ~p"/studio/courses"
         )
 
       assert html =~ "phx-click=\"drill_up\""

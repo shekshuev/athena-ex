@@ -77,7 +77,7 @@ defmodule AthenaWeb.LearnLive.PlayerTest do
         content: %{"language" => "python", "initial_code" => "print(1)"}
       )
 
-      {:ok, _lv, html} = live(conn, ~p"/learn/courses/#{course.id}/play/#{s1.id}")
+      {:ok, lv, html} = live(conn, ~p"/learn/courses/#{course.id}/play/#{s1.id}")
 
       assert html =~ "Simple paragraph"
       assert html =~ ~s(src="http://s3.com/img.jpg")
@@ -86,6 +86,9 @@ defmodule AthenaWeb.LearnLive.PlayerTest do
       assert html =~ ~s(poster="http://s3.com/poster.jpg")
       assert html =~ "doc.pdf"
       assert html =~ "print(1)"
+
+      lv |> element("[phx-click='open_course_map']") |> render_click()
+      assert has_element?(lv, "#course-map-scroll a[aria-current='location']", s1.title)
       assert html =~ "python"
     end
 

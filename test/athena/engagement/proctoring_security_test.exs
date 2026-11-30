@@ -212,7 +212,9 @@ defmodule Athena.Engagement.ProctoringSecurityTest do
     from(c in ProctoringCheckpoint, where: c.submission_id == ^old_sid)
     |> Repo.update_all(set: [updated_at: ago(90_000)])
 
-    assert ProctoringCheckpoint.purge_stale() == 1
+    assert ProctoringCheckpoint.load(old_sid) == %{}
+    assert ProctoringCheckpoint.purge_stale() >= 1
+    assert ProctoringCheckpoint.load(old_sid) == nil
     assert ProctoringCheckpoint.load(sid) == %{}
   end
 

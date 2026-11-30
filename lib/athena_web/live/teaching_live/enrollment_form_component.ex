@@ -112,13 +112,11 @@ defmodule AthenaWeb.TeachingLive.EnrollmentFormComponent do
     <div>
       <form id="enrollment-form" phx-submit="save" phx-target={@myself} class="flex flex-col gap-6">
         <div class="fieldset mb-2 w-full relative">
-          <label class="label">
-            <span class="label-text font-bold">
-              {if @course_type == :competition,
-                do: gettext("Search Competition by Title"),
-                else: gettext("Search Course by Title")}
-            </span>
-          </label>
+          <.field_label>
+            {if @course_type == :competition,
+              do: gettext("Search Competition by Title"),
+              else: gettext("Search Course by Title")}
+          </.field_label>
 
           <%= if @selected_course do %>
             <div class="flex items-center justify-between p-3 border border-success/30 bg-success/10 text-success-content rounded-lg">

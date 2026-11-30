@@ -1,5 +1,6 @@
 defmodule AthenaWeb.LearnLive.DailyChallengeTest do
   use AthenaWeb.ConnCase, async: true
+  use Oban.Testing, repo: Athena.Repo
   import Phoenix.LiveViewTest
   import Athena.Factory
 
@@ -112,37 +113,60 @@ defmodule AthenaWeb.LearnLive.DailyChallengeTest do
   end
 
   describe "solving the challenge" do
-    test "an accepted code submission (via the async result) marks the block completed", %{
+    test "runs and submits SQL again after the regular attempt has passed", %{
       conn: conn,
       user: user
     } do
       section = insert(:section)
-      block = insert(:block, section: section, type: :code, content: %{"language" => "python3"})
+
+      block =
+        insert(:block,
+          section: section,
+          type: :code,
+          content: %{
+            "language" => "sql",
+            "time_limit" => 2.0,
+            "evaluation_mode" => "query_result",
+            "solution_code" => "SELECT 42 AS answer"
+          }
+        )
+
       enroll_and_complete(user, block)
 
-      {:ok, lv, _html} = live(conn, ~p"/daily-challenge")
-
-      lv
-      |> form("#daily-challenge-code-#{block.id}")
-      |> render_submit(%{"block_id" => block.id, "answer" => %{"code" => "print(1)"}})
-
-      submission =
+      original =
         insert(:submission,
           account_id: user.id,
           block_id: block.id,
-          status: :accepted,
+          status: :graded,
           score: 100
         )
 
-      send(lv.pid, {:submission_updated, submission})
+      Phoenix.PubSub.subscribe(Athena.PubSub, "learning_events")
+      {:ok, lv, _html} = live(conn, ~p"/daily-challenge")
+      form_id = "#daily-challenge-code-#{block.id}"
+      answer = %{"code" => "SELECT 42 AS answer"}
 
+      assert has_element?(lv, form_id <> " button[type=submit][name=action][value=run]")
+      lv |> form(form_id) |> render_submit(%{"action" => "run", "answer" => answer})
+
+      assert [run_job] = all_enqueued(worker: Athena.Execution.TestWorker)
+      assert :ok = perform_job(Athena.Execution.TestWorker, run_job.args)
+      assert has_element?(lv, ".badge-success", "Accepted")
+      assert has_element?(lv, form_id)
+      refute_enqueued(worker: Athena.Execution.Worker)
+
+      lv |> form(form_id) |> render_submit(%{"answer" => answer})
+      assert [submit_job] = all_enqueued(worker: Athena.Execution.Worker)
+      assert :ok = perform_job(Athena.Execution.Worker, submit_job.args)
       assert render(lv) =~ "Solved today!"
 
-      assert Repo.get_by(BlockProgress,
-               account_id: user.id,
-               block_id: block.id,
-               status: :completed
-             )
+      assert_receive {:block_completed, %{origin: :daily_challenge} = payload}
+      assert :ok = DailyChallenges.handle_block_completed(payload)
+      assert DailyChallenges.today_for(user.id).completed_at
+      assert Repo.reload!(original).origin == :regular
+
+      assert Repo.get!(Athena.Learning.Submission, submit_job.args["submission_id"]).origin ==
+               :daily_challenge
     end
 
     test "a quiz_question answered correctly marks the block completed", %{

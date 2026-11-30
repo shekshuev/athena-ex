@@ -54,6 +54,21 @@ defmodule AthenaWeb.DocsLiveTest do
     assert has_element?(lv, "#docs-nav-#{String.replace(page.path, "/", "-")}")
   end
 
+  test "opening a page from the contents keeps the active filter", %{conn: conn} do
+    page = first_page()
+    path = "/docs/" <> page.path
+    link = "#docs-nav-#{String.replace(page.path, "/", "-")}"
+    {:ok, lv, _html} = conn |> sign_in(["docs.read"]) |> live(~p"/docs")
+
+    lv |> element("form[phx-change=filter]") |> render_change(%{"query" => page.title})
+    lv |> element(link) |> render_click()
+
+    assert_patch(lv, path)
+    assert has_element?(lv, "#docs-article")
+    assert has_element?(lv, link <> ".is-active")
+    assert has_element?(lv, "#docs-filter[value=\"#{page.title}\"]")
+  end
+
   test "an unknown page goes back to the documentation home", %{conn: conn} do
     conn = sign_in(conn, ["docs.read"])
     assert {:error, {:live_redirect, %{to: "/docs"}}} = live(conn, ~p"/docs/no/such-page")

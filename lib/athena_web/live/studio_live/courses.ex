@@ -29,7 +29,7 @@ defmodule AthenaWeb.StudioLive.Courses do
      |> assign(course_to_share: nil)
      |> assign(course_to_enroll: nil)
      |> assign(course_to_duplicate: nil)
-     |> assign(duplicate_title: "")
+     |> assign(duplicate_form: to_form(%{}, as: :course_copy))
      |> assign(duplicate_error: nil)
      |> stream(:courses, [])}
   end
@@ -56,16 +56,10 @@ defmodule AthenaWeb.StudioLive.Courses do
     end
   end
 
-  defp type_filters("") do
-    %{"0" => %{"field" => "type", "op" => "==", "value" => "standard"}}
-  end
+  defp type_filters(""), do: %{"0" => %{"field" => "type", "op" => "==", "value" => "standard"}}
 
-  defp type_filters(search) do
-    %{
-      "0" => %{"field" => "type", "op" => "==", "value" => "standard"},
-      "1" => %{"field" => "title", "op" => "ilike_and", "value" => search}
-    }
-  end
+  defp type_filters(_search),
+    do: %{"0" => %{"field" => "type", "op" => "==", "value" => "standard"}}
 
   defp apply_action(socket, :index, _params) do
     assign(socket, page_title: gettext("Courses"), course: nil)
@@ -191,7 +185,13 @@ defmodule AthenaWeb.StudioLive.Courses do
           {:noreply,
            socket
            |> assign(course_to_duplicate: course)
-           |> assign(duplicate_title: gettext("%{title} (Copy)", title: course.title))
+           |> assign(
+             duplicate_form:
+               to_form(
+                 %{"title" => gettext("%{title} (Copy)", title: course.title), "code" => ""},
+                 as: :course_copy
+               )
+           )
            |> assign(duplicate_error: nil)}
         else
           {:noreply,
@@ -209,11 +209,29 @@ defmodule AthenaWeb.StudioLive.Courses do
   end
 
   def handle_event(
-        "confirm_duplicate",
-        %{"title" => title},
-        %{assigns: %{course_to_duplicate: course}} = socket
+        "validate_duplicate",
+        %{"course_copy" => %{"title" => title, "code" => code}},
+        %{assigns: %{course_to_duplicate: %Course{} = course}} = socket
       ) do
-    case Content.duplicate_course(socket.assigns.current_user, course.id, title) do
+    case Content.validate_course_copy(socket.assigns.current_user, course.id, title, code) do
+      {:ok, changeset} ->
+        {:noreply,
+         assign(socket,
+           duplicate_form: to_form(changeset, as: :course_copy, action: :validate),
+           duplicate_error: nil
+         )}
+
+      {:error, _reason} ->
+        {:noreply, assign(socket, duplicate_error: gettext("Failed to duplicate course."))}
+    end
+  end
+
+  def handle_event(
+        "confirm_duplicate",
+        %{"course_copy" => %{"title" => title, "code" => code}},
+        %{assigns: %{course_to_duplicate: %Course{} = course}} = socket
+      ) do
+    case Content.duplicate_course(socket.assigns.current_user, course.id, title, code) do
       {:ok, new_course} ->
         [enriched_course] = enrich_with_owners([new_course])
 
@@ -224,12 +242,19 @@ defmodule AthenaWeb.StudioLive.Courses do
          |> assign(course_to_duplicate: nil, duplicate_error: nil)}
 
       {:error, %Ecto.Changeset{} = changeset} ->
-        {:noreply, assign(socket, duplicate_error: changeset_error_message(changeset))}
+        {:noreply,
+         assign(socket,
+           duplicate_form: to_form(changeset, as: :course_copy),
+           duplicate_error: nil
+         )}
 
       {:error, _reason} ->
         {:noreply, assign(socket, duplicate_error: gettext("Failed to duplicate course."))}
     end
   end
+
+  def handle_event(event, _, socket) when event in ["validate_duplicate", "confirm_duplicate"],
+    do: {:noreply, socket}
 
   def handle_event("retry_duplicate_click", %{"id" => id}, socket) do
     case Content.get_course(socket.assigns.current_user, id) do
@@ -280,14 +305,7 @@ defmodule AthenaWeb.StudioLive.Courses do
       "page_size" => socket.assigns.meta.page_size
     }
 
-    flop_params =
-      if params["search"] != "" do
-        Map.put(params, "filters", %{
-          "0" => %{"field" => "title", "op" => "ilike_and", "value" => params["search"]}
-        })
-      else
-        params
-      end
+    flop_params = Map.put(params, "filters", type_filters(socket.assigns.search))
 
     case Content.list_courses(socket.assigns.current_user, flop_params) do
       {:ok, {courses, meta}} ->
@@ -628,34 +646,39 @@ defmodule AthenaWeb.StudioLive.Courses do
         show={@course_to_duplicate != nil}
         title={
           gettext("Duplicate Course: %{title}",
-            title: if(@course_to_duplicate, do: @course_to_duplicate.title, else: "")
+            title: course_label(@course_to_duplicate)
           )
         }
         on_cancel={JS.push("cancel_duplicate")}
       >
-        <form id="duplicate-course-form" phx-submit="confirm_duplicate" class="flex flex-col gap-4">
+        <.form
+          for={@duplicate_form}
+          id="duplicate-course-form"
+          phx-change="validate_duplicate"
+          phx-submit="confirm_duplicate"
+          class="flex flex-col gap-4"
+        >
           <p class="text-sm text-base-content/70">
             {gettext(
               "This creates an independent copy of all sections, blocks, and files, as a background job. Cohorts already enrolled in the original course are unaffected and keep seeing their current material."
             )}
           </p>
 
-          <div class="form-control w-full">
-            <label class="label">
-              <span class="label-text font-bold">{gettext("New Course Title")}</span>
-            </label>
-            <input
-              type="text"
-              name="title"
-              value={@duplicate_title}
-              class={["input input-bordered w-full", @duplicate_error && "input-error"]}
-              autocomplete="off"
-              autofocus
-            />
-            <p :if={@duplicate_error} class="mt-2 text-sm text-error font-bold">
-              {@duplicate_error}
-            </p>
-          </div>
+          <.input
+            field={@duplicate_form[:title]}
+            label={gettext("New Course Title")}
+            autocomplete="off"
+            phx-debounce="500"
+          />
+          <.input
+            field={@duplicate_form[:code]}
+            label={gettext("New Course Code")}
+            placeholder={gettext("Optional")}
+            autocomplete="off"
+            maxlength="50"
+            phx-debounce="500"
+          />
+          <.error :if={@duplicate_error}>{@duplicate_error}</.error>
 
           <div class="flex justify-end gap-3 mt-2">
             <.button type="button" variant="ghost" phx-click="cancel_duplicate">
@@ -665,7 +688,7 @@ defmodule AthenaWeb.StudioLive.Courses do
               {gettext("Duplicate")}
             </.button>
           </div>
-        </form>
+        </.form>
       </.modal>
     </.page_container>
     """
@@ -678,13 +701,7 @@ defmodule AthenaWeb.StudioLive.Courses do
   defp copy_status_tone(:copying), do: "info"
   defp copy_status_tone(:failed), do: "error"
 
-  defp changeset_error_message(changeset) do
-    changeset
-    |> Ecto.Changeset.traverse_errors(fn {msg, opts} ->
-      Enum.reduce(opts, msg, fn {key, value}, acc ->
-        String.replace(acc, "%{#{key}}", to_string(value))
-      end)
-    end)
-    |> Enum.map_join("; ", fn {field, errors} -> "#{field} #{Enum.join(errors, ", ")}" end)
-  end
+  defp course_label(nil), do: ""
+  defp course_label(%Course{title: title, code: nil}), do: title
+  defp course_label(%Course{title: title, code: code}), do: "#{title} (#{code})"
 end

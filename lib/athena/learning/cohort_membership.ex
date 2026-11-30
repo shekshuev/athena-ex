@@ -16,7 +16,16 @@ defmodule Athena.Learning.CohortMembership do
   @derive {
     Flop.Schema,
     filterable: [:inserted_at],
-    sortable: [:inserted_at],
+    sortable: [:inserted_at, :login, :full_name],
+    adapter_opts: [
+      join_fields: [
+        login: [binding: :account, field: :login],
+        last_name: [binding: :profile, field: :last_name],
+        first_name: [binding: :profile, field: :first_name],
+        patronymic: [binding: :profile, field: :patronymic]
+      ],
+      compound_fields: [full_name: [:last_name, :first_name, :patronymic, :login]]
+    ],
     default_limit: 10,
     default_order: %{
       order_by: [:inserted_at],

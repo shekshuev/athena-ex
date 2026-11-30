@@ -2212,6 +2212,9 @@ defmodule AthenaWeb.LearnLive.Player do
   end
 
   @impl true
+  def handle_info({:submission_updated, %{origin: :daily_challenge}}, socket),
+    do: {:noreply, socket}
+
   def handle_info({:submission_updated, submission} = message, socket) do
     if InteractionPolicy.block_readonly?(submission.block_id) do
       {:noreply, request_refresh(socket, :content)}
@@ -2529,7 +2532,7 @@ defmodule AthenaWeb.LearnLive.Player do
           {@section.title}
         </h1>
 
-        <div class="space-y-10">
+        <div class={["space-y-10", !@test_run && "pl-5 sm:pl-0"]}>
           <%= for block <- @visible_blocks do %>
             <% submission = Map.get(@submissions || %{}, block.id) %>
 
@@ -2569,7 +2572,7 @@ defmodule AthenaWeb.LearnLive.Player do
             >
               <div
                 :if={!@test_run}
-                class="absolute right-2 top-2 z-10 flex lg:-left-8 lg:right-auto opacity-100 lg:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+                class="absolute -left-8 top-2 z-10 flex opacity-100 lg:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
               >
                 <button
                   type="button"
@@ -2878,7 +2881,11 @@ defmodule AthenaWeb.LearnLive.Player do
           title={gettext("Course Map")}
           on_cancel={JS.push("close_course_map")}
         >
-          <div class="max-h-[60vh] overflow-y-auto -mx-6 px-6 py-2">
+          <div
+            id="course-map-scroll"
+            phx-hook="ScrollToCurrentSection"
+            class="max-h-[60vh] overflow-y-auto -mx-6 px-6 py-2"
+          >
             <.course_map_tree
               sections={@tree}
               active_section_id={@section.id}
@@ -2931,6 +2938,7 @@ defmodule AthenaWeb.LearnLive.Player do
         <%= if has_content do %>
           <.link
             navigate={~p"/learn/courses/#{@course_id}/play/#{section.id}"}
+            aria-current={if @active_section_id == section.id, do: "location"}
             class={[
               "w-full justify-start px-3 py-2.5 rounded-lg flex items-center gap-3 transition-all group",
               @active_section_id == section.id && "bg-primary/10 text-primary",
@@ -2950,9 +2958,14 @@ defmodule AthenaWeb.LearnLive.Player do
           </.link>
         <% else %>
           <div
+            aria-current={if @active_section_id == section.id, do: "location"}
             class={[
               "w-full justify-start px-3 py-2.5 rounded-lg flex items-center gap-3",
-              if(is_empty_folder, do: "text-base-content/70", else: "text-base-content/40")
+              cond do
+                @active_section_id == section.id -> "bg-primary/10 text-primary"
+                is_empty_folder -> "text-base-content/70"
+                true -> "text-base-content/40"
+              end
             ]}
             style={"padding-left: #{(@level * 1.5) + 0.75}rem;"}
           >

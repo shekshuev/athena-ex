@@ -67,6 +67,17 @@ defmodule AthenaWeb.StudioLive.BuilderTest do
 
       assert html =~ "No sections yet. Create your first one!"
     end
+
+    test "closing a competition builder returns to the competitions list", %{
+      conn: conn,
+      admin: admin
+    } do
+      competition = insert(:course, type: :competition, owner_id: admin.id)
+      {:ok, lv, _html} = live(conn, ~p"/studio/competitions/#{competition.id}/builder")
+
+      assert {:error, {:live_redirect, %{to: "/studio/competitions"}}} =
+               lv |> element("#close-builder") |> render_click()
+    end
   end
 
   describe "Section Management" do
@@ -554,6 +565,9 @@ defmodule AthenaWeb.StudioLive.BuilderTest do
       |> render_click()
 
       lv |> element("button[phx-click='open_move_block_modal']") |> render_click()
+
+      assert has_element?(lv, "#move-block-scroll [aria-current='location']", section.title)
+      refute has_element?(lv, "#move-block-scroll button[phx-value-target_id='#{section.id}']")
 
       lv
       |> element("button[phx-click='move_block'][phx-value-target_id='#{other_section.id}']")

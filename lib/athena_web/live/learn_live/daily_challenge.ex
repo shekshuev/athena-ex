@@ -11,12 +11,8 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
   lines) or `Exam`/`TicketExam` (structured around a parent exam + per-question
   child submissions, which doesn't apply here – a daily-challenge block is an
   ordinary top-level block, submitted the same way `Player` submits one).
-  Submission handling below mirrors `Player`'s proven `:code`/`:quiz_question`
-  logic; the one genuinely new piece is `maybe_complete/3`, which calls
-  `Learning.mark_completed/3` directly instead of the generic
-  `maybe_complete_from_submission/1` (which deliberately no-ops on an
-  already-completed block – exactly wrong here, since every daily-challenge
-  candidate is, by construction, already completed).
+  Daily re-attempts use the same execution workers as the player and are
+  recorded with their own origin.
   """
   use AthenaWeb, :live_view
 
@@ -73,6 +69,9 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
   end
 
   @impl true
+  def handle_event(_event, _params, %{assigns: %{solved?: true}} = socket),
+    do: {:noreply, socket}
+
   def handle_event("select_code_language", params, socket) do
     block = socket.assigns.block
 
@@ -83,6 +82,9 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
       {:noreply, socket}
     end
   end
+
+  def handle_event("save_draft", _params, %{assigns: %{draft: %{"processing" => true}}} = socket),
+    do: {:noreply, socket}
 
   def handle_event("save_draft", %{"block_id" => block_id} = params, socket) do
     block = socket.assigns.block
@@ -115,11 +117,19 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
     handle_event("save_draft", %{"block_id" => block_id, "answer" => content}, socket)
   end
 
-  def handle_event("run_code", %{"block_id" => block_id}, socket) do
-    case socket.assigns.block do
-      %{id: ^block_id} = block -> run_challenge_code(socket, block)
-      _ -> {:noreply, socket}
-    end
+  def handle_event(
+        "submit_code",
+        _params,
+        %{assigns: %{draft: %{"processing" => true}}} = socket
+      ),
+      do: {:noreply, socket}
+
+  def handle_event("submit_code", _params, %{assigns: %{submission: %{status: status}}} = socket)
+      when status in [:pending, :processing],
+      do: {:noreply, socket}
+
+  def handle_event("submit_code", %{"action" => "run"} = params, socket) do
+    run_challenge_code(socket, socket.assigns.block, params)
   end
 
   def handle_event("submit_code", params, socket) do
@@ -131,7 +141,7 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
       sub_attrs = code_submission_attrs(block, params, socket.assigns.draft, language)
 
       case Learning.create_submission(socket.assigns.current_user, sub_attrs) do
-        {:ok, submission} -> {:noreply, assign(socket, :submission, submission)}
+        {:ok, submission} -> {:noreply, assign(socket, submission: submission, draft: nil)}
         {:error, _} -> {:noreply, put_flash(socket, :error, gettext("Failed to submit code."))}
       end
     else
@@ -147,6 +157,7 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
       "account_id" => socket.assigns.current_user.id,
       "block_id" => block.id,
       "cohort_id" => nil,
+      "origin" => :daily_challenge,
       "status" => :pending,
       "content" => build_submission_content(block, answer)
     }
@@ -155,11 +166,9 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
       {:ok, submission} ->
         eval_result = Learning.evaluate_sync(submission)
         {:ok, final_sub} = Learning.system_update_submission(submission, eval_result)
+        Learning.maybe_complete_from_submission(final_sub)
 
-        socket =
-          socket
-          |> assign(submission: final_sub, draft: nil)
-          |> maybe_complete(block, final_sub)
+        socket = assign(socket, submission: final_sub, draft: nil, solved?: solved?(final_sub))
 
         {flash_type, flash_msg} =
           if final_sub.score == 100,
@@ -195,58 +204,55 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
     shift_matching_answer(socket, pair_id, 1)
   end
 
-  # Ignored, deliberately not re-fetched from the DB: unlike Player, this
-  # screen never shows the account's historical submission for this block (see
-  # mount_active_challenge/3), and re-fetching "the latest non-draft
-  # submission" here would silently pull that same historical one back in.
   @impl true
-  def handle_info({:submission_updated, %{status: :draft}}, socket), do: {:noreply, socket}
+  def handle_info(
+        {:draft_updated, %{block_id: block_id, content: content, updater_id: "test_worker"}},
+        %{assigns: %{block: %{id: block_id}, draft: %{"processing" => true}}} = socket
+      ) do
+    {:noreply, assign(socket, :draft, content)}
+  end
 
-  def handle_info({:submission_updated, submission}, socket) do
-    block = socket.assigns.block
+  def handle_info(
+        {:submission_updated, %{id: id, origin: :daily_challenge} = submission},
+        %{assigns: %{submission: %{id: id}}} = socket
+      ) do
+    solved? = solved?(submission)
 
     socket =
-      socket
-      |> assign(:submission, submission)
-      |> maybe_complete(block, submission)
-
-    socket =
-      case submission.status do
-        :accepted ->
+      cond do
+        solved? ->
           put_flash(socket, :info, gettext("Success! Code passed all tests."))
 
-        :rejected ->
+        submission.status in [:graded, :rejected] ->
           put_flash(socket, :error, gettext("Execution failed. Check the details below."))
 
-        _ ->
+        true ->
           socket
       end
 
-    {:noreply, socket}
+    {:noreply, assign(socket, submission: submission, solved?: solved?)}
   end
 
   def handle_info(_msg, socket), do: {:noreply, socket}
 
-  defp run_challenge_code(socket, block) do
-    projected = Content.multicode_project(block, socket.assigns.draft)
-    language = projected.content["language"]
+  defp run_challenge_code(socket, nil, _params), do: {:noreply, socket}
 
-    code =
-      extract_code_from_draft(
-        socket.assigns.draft || %{"code" => projected.content["initial_code"] || ""}
-      )
+  defp run_challenge_code(socket, block, params) do
+    language = submission_language(block, params)
+    code = get_in(params, ["answer", "code"]) || ""
 
     cond do
       String.trim(code) == "" ->
         {:noreply, put_flash(socket, :error, gettext("Please write some code first!"))}
 
-      not Execution.runner_available?(language) ->
+      not Content.code_submission_language_available?(block.id, language) or
+          not Execution.runner_available?(language) ->
         {:noreply, put_flash(socket, :error, gettext("Runner node is not connected!"))}
 
       true ->
         case Learning.test_code(socket.assigns.current_user, block, code, language: language) do
-          {:ok, _draft} ->
-            {:noreply, socket}
+          {:ok, draft} ->
+            {:noreply, assign(socket, :draft, Map.put(draft.content, "processing", true))}
 
           {:error, _} ->
             {:noreply, put_flash(socket, :error, gettext("Failed to enqueue code execution."))}
@@ -274,17 +280,17 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
         content
       end
 
-    %{"block_id" => block.id, "cohort_id" => nil, "status" => :pending, "content" => content}
+    %{
+      "block_id" => block.id,
+      "cohort_id" => nil,
+      "origin" => :daily_challenge,
+      "status" => :pending,
+      "content" => content
+    }
   end
 
-  defp maybe_complete(socket, block, submission) do
-    if not socket.assigns.solved? and Learning.block_solved?(block, submission) do
-      {:ok, _} = Learning.mark_completed(socket.assigns.current_user.id, block.id, nil)
-      assign(socket, :solved?, true)
-    else
-      socket
-    end
-  end
+  defp solved?(submission),
+    do: submission.status in [:accepted, :graded] and submission.score == 100
 
   @impl true
   def render(assigns) do
@@ -368,6 +374,7 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
                     mode={:play}
                     submission={@submission}
                     draft={@draft}
+                    run_with_form={true}
                   />
                 </form>
             <% end %>
@@ -470,18 +477,6 @@ defmodule AthenaWeb.LearnLive.DailyChallenge do
 
     %{"type" => :quiz_question, "selected_choices" => selected}
   end
-
-  defp extract_code_from_draft(%{"code" => c}) when is_binary(c) and c != "", do: c
-  defp extract_code_from_draft(%{"text_answer" => t}) when is_binary(t) and t != "", do: t
-
-  defp extract_code_from_draft(%{"content" => %{"code" => c}}) when is_binary(c) and c != "",
-    do: c
-
-  defp extract_code_from_draft(%{"content" => %{"text_answer" => t}})
-       when is_binary(t) and t != "",
-       do: t
-
-  defp extract_code_from_draft(_), do: ""
 
   defp build_submission_content(block, answer) do
     q_type = block.content["question_type"]

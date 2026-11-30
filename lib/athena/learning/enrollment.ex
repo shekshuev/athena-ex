@@ -19,7 +19,8 @@ defmodule Athena.Learning.Enrollment do
   @derive {
     Flop.Schema,
     filterable: [:status, :inserted_at],
-    sortable: [:status, :inserted_at],
+    sortable: [:status, :inserted_at, :title],
+    adapter_opts: [join_fields: [title: [binding: :course, field: :title]]],
     default_limit: 10,
     default_order: %{
       order_by: [:inserted_at],

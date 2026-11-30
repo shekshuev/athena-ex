@@ -194,9 +194,7 @@ defmodule AthenaWeb.TeachingLive.InstructorFormComponent do
         class="flex flex-col gap-6"
       >
         <div class="fieldset mb-2 w-full relative">
-          <label class="label">
-            <span class="label-text font-bold">{gettext("User Account")}</span>
-          </label>
+          <.field_label>{gettext("User Account")}</.field_label>
 
           <.input type="hidden" field={@form[:owner_id]} />
 

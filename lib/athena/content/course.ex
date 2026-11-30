@@ -89,7 +89,6 @@ defmodule Athena.Content.Course do
     |> cast_embed(:scoring, with: &ScoringRules.changeset/2)
     |> validate_required([:title, :status, :type, :owner_id])
     |> validate_length(:title, min: 3, max: 255)
-    |> unique_constraint(:title, name: :courses_title_index)
     |> validate_code()
     |> validate_schedule()
   end
@@ -124,7 +123,7 @@ defmodule Athena.Content.Course do
       value ->
         if Regex.match?(~r/^[a-zA-Z0-9_\-\.\/+]+$/, value) and byte_size(value) <= 50 do
           changeset
-          |> unique_constraint(:code, name: :courses_code_index)
+          |> unique_constraint(:code, name: :courses_type_code_index)
         else
           put_change(changeset, :code, nil)
 

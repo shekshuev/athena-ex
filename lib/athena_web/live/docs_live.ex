@@ -74,7 +74,7 @@ defmodule AthenaWeb.DocsLive do
     ~H"""
     <div id="docs" class="docs-layout">
       <aside id="docs-nav" class="docs-nav" aria-label={gettext("Documentation contents")}>
-        <.link navigate={~p"/docs"} class="docs-nav-home">
+        <.link patch={~p"/docs"} class="docs-nav-home">
           <.icon name="hero-book-open" class="size-5" /> {gettext("Documentation")}
         </.link>
         <form phx-change="filter" phx-submit="filter" class="mb-4">
@@ -92,7 +92,7 @@ defmodule AthenaWeb.DocsLive do
         <nav class="space-y-4">
           <div :for={%{section: section, pages: pages} <- @visible_tree}>
             <.link
-              navigate={~p"/docs/#{String.split(section.path, "/")}"}
+              patch={~p"/docs/#{String.split(section.path, "/")}"}
               class={["docs-nav-section", current?(assigns, section) && "is-active"]}
             >
               {section.title}
@@ -101,7 +101,7 @@ defmodule AthenaWeb.DocsLive do
               <li :for={page <- pages}>
                 <.link
                   id={"docs-nav-#{String.replace(page.path, "/", "-")}"}
-                  navigate={~p"/docs/#{String.split(page.path, "/")}"}
+                  patch={~p"/docs/#{String.split(page.path, "/")}"}
                   class={["docs-nav-link", current?(assigns, page) && "is-active"]}
                 >
                   {page.title}
@@ -143,10 +143,10 @@ defmodule AthenaWeb.DocsLive do
   defp page_view(assigns) do
     ~H"""
     <nav class="docs-breadcrumbs" aria-label={gettext("Breadcrumbs")}>
-      <.link navigate={~p"/docs"}>{gettext("Documentation")}</.link>
+      <.link patch={~p"/docs"}>{gettext("Documentation")}</.link>
       <%= if @section && @page.kind == :page do %>
         <.icon name="hero-chevron-right-mini" class="size-4 opacity-50" />
-        <.link navigate={~p"/docs/#{@section.section.path}"}>{@section.section.title}</.link>
+        <.link patch={~p"/docs/#{@section.section.path}"}>{@section.section.title}</.link>
       <% end %>
     </nav>
 
@@ -167,13 +167,32 @@ defmodule AthenaWeb.DocsLive do
       <span>{gettext("This section is being written.")}</span>
     </div>
 
-    <article id="docs-article" class="prose docs-prose">
+    <article id="docs-article" class="prose docs-prose" phx-hook=".DocsLinks">
       {raw(@page.body)}
     </article>
 
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".DocsLinks">
+      export default {
+        mounted() {
+          this.enableLiveLinks();
+        },
+
+        updated() {
+          this.enableLiveLinks();
+        },
+
+        enableLiveLinks() {
+          for (const link of this.el.querySelectorAll('a[href="/docs"], a[href^="/docs/"]')) {
+            link.dataset.phxLink = "patch";
+            link.dataset.phxLinkState = "push";
+          }
+        }
+      };
+    </script>
+
     <ul :if={@page.kind == :section && @section} id="docs-section-pages" class="docs-cards mt-8">
       <li :for={page <- @section.pages}>
-        <.link navigate={~p"/docs/#{String.split(page.path, "/")}"} class="docs-card">
+        <.link patch={~p"/docs/#{String.split(page.path, "/")}"} class="docs-card">
           <span class="docs-card-title">{page.title}</span>
           <span :if={page.description} class="docs-card-text">{page.description}</span>
         </.link>
@@ -188,7 +207,7 @@ defmodule AthenaWeb.DocsLive do
     >
       <.link
         :if={@prev}
-        navigate={~p"/docs/#{String.split(@prev.path, "/")}"}
+        patch={~p"/docs/#{String.split(@prev.path, "/")}"}
         class="docs-pager-link"
       >
         <span class="docs-pager-hint">{gettext("Previous")}</span>
@@ -196,7 +215,7 @@ defmodule AthenaWeb.DocsLive do
       </.link>
       <.link
         :if={@next}
-        navigate={~p"/docs/#{String.split(@next.path, "/")}"}
+        patch={~p"/docs/#{String.split(@next.path, "/")}"}
         class="docs-pager-link text-right ml-auto"
       >
         <span class="docs-pager-hint">{gettext("Next")}</span>
@@ -218,7 +237,7 @@ defmodule AthenaWeb.DocsLive do
     </header>
     <ul id="docs-home" class="docs-cards">
       <li :for={%{section: section} <- @tree}>
-        <.link navigate={~p"/docs/#{section.path}"} class="docs-card">
+        <.link patch={~p"/docs/#{section.path}"} class="docs-card">
           <span class="docs-card-title">{section.title}</span>
           <span :if={section.description} class="docs-card-text">{section.description}</span>
         </.link>
