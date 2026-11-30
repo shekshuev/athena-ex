@@ -1340,6 +1340,17 @@ defmodule AthenaWeb.BlockComponents do
   end
 
   @doc false
+  defp render_open_plain(%{mode: mode} = assigns) when mode in [:review, :readonly] do
+    ~H"""
+    <p
+      id={"open-answer-#{@block.id}"}
+      class="whitespace-pre-wrap wrap-anywhere text-base leading-relaxed"
+    >
+      {@answer_content}
+    </p>
+    """
+  end
+
   defp render_open_plain(assigns) do
     ~H"""
     <textarea

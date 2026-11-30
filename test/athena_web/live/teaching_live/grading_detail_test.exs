@@ -61,16 +61,15 @@ defmodule AthenaWeb.TeachingLive.GradingDetailTest do
         insert(:submission,
           account_id: student.id,
           block_id: block.id,
-          content: %{"text_answer" => "War and Peace. Volume 1."},
+          content: %{"text_answer" => "War and Peace.\nVolume 1."},
           status: :needs_review
         )
 
-      {:ok, _lv, html} = live(conn, ~p"/teaching/grading/#{sub.id}")
+      {:ok, lv, html} = live(conn, ~p"/teaching/grading/#{sub.id}")
 
       assert html =~ "Submission from tolstoy"
-      assert html =~ "War and Peace. Volume 1."
-      assert html =~ "<textarea"
-      assert html =~ ~r/ disabled(?!:)/
+      assert has_element?(lv, "p#open-answer-#{block.id}", ~r/War and Peace.\s+Volume 1./)
+      refute has_element?(lv, "textarea[name=answer]")
       assert html =~ "Manual Review"
     end
   end

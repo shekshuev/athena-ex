@@ -9,7 +9,7 @@
     ]}
   >
     <button
-      phx-click={JS.toggle_class("is-collapsed", to: "#main-sidebar")}
+      phx-click={JS.dispatch("athena:toggle-sidebar", to: "#main-sidebar")}
       class="absolute -right-3 top-10 z-60 hidden lg:flex btn btn-square btn-xs btn-primary border border-base-300 items-center justify-center"
     >
       <.icon

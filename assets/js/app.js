@@ -209,6 +209,17 @@ const csrfToken = document
 
 const Hooks = {};
 
+Hooks.ScrollToCurrentSection = {
+  mounted() {
+    const current = this.el.querySelector('[aria-current="location"]');
+    if (!current) return;
+
+    const row = current.getBoundingClientRect();
+    const list = this.el.getBoundingClientRect();
+    this.el.scrollTop += row.top - list.top - (this.el.clientHeight - row.height) / 2;
+  },
+};
+
 Object.assign(Hooks, EngagementHooks);
 Object.assign(Hooks, ChartsHooks);
 Object.assign(Hooks, MessengerHooks);
@@ -1374,24 +1385,14 @@ Hooks.FlashAutohide = {
 
 Hooks.Sidebar = {
   mounted() {
-    const isCollapsed = localStorage.getItem("sidebar-collapsed") === "true";
-
-    if (isCollapsed) {
-      this.el.classList.add("is-collapsed");
-    }
-    this.observer = new MutationObserver((mutations) => {
-      mutations.forEach((m) => {
-        if (m.attributeName === "class") {
-          const hasClass = this.el.classList.contains("is-collapsed");
-          localStorage.setItem("sidebar-collapsed", hasClass);
-        }
-      });
-    });
-
-    this.observer.observe(this.el, {
-      attributes: true,
-      attributeFilter: ["class"],
-    });
+    this.isCollapsed = localStorage.getItem("sidebar-collapsed") === "true";
+    this.applyCollapsedState();
+    this.toggleCollapsed = () => {
+      this.isCollapsed = !this.isCollapsed;
+      localStorage.setItem("sidebar-collapsed", String(this.isCollapsed));
+      this.applyCollapsedState();
+    };
+    this.el.addEventListener("athena:toggle-sidebar", this.toggleCollapsed);
 
     // Navigating between top-level LiveViews (Dashboard -> Files ->
     // Announcements, etc.) fully remounts this layout – `mounted()` fires
@@ -1409,6 +1410,12 @@ Hooks.Sidebar = {
       };
       nav.addEventListener("scroll", this.saveScroll);
     }
+  },
+  updated() {
+    this.applyCollapsedState();
+  },
+  applyCollapsedState() {
+    this.el.classList.toggle("is-collapsed", this.isCollapsed);
   },
   highlightActiveLink() {
     const links = this.el.querySelectorAll("nav a[href]");
@@ -1431,9 +1438,7 @@ Hooks.Sidebar = {
     if (bestMatch) bestMatch.classList.add("menu-active");
   },
   destroyed() {
-    if (this.observer) {
-      this.observer.disconnect();
-    }
+    this.el.removeEventListener("athena:toggle-sidebar", this.toggleCollapsed);
 
     const nav = this.el.querySelector("nav");
     if (nav && this.saveScroll) {
