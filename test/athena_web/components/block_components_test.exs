@@ -738,7 +738,7 @@ defmodule AthenaWeb.BlockComponentsTest do
       refute html =~ ~r/ disabled(?!:)/
     end
 
-    test "renders student essay in disabled textarea in :review mode", %{block: block} do
+    test "renders the student essay as text in :review mode", %{block: block} do
       sub = %{content: %{"text_answer" => "Student submitted text"}}
       assigns = %{block: block, submission: sub}
 
@@ -747,8 +747,11 @@ defmodule AthenaWeb.BlockComponentsTest do
         <.content_block block={@block} mode={:review} submission={@submission} />
         """)
 
-      assert html =~ "Student submitted text"
-      assert html =~ " disabled"
+      document = LazyHTML.from_fragment(html)
+      answer = LazyHTML.query(document, "p#open-answer-#{block.id}")
+
+      assert answer |> LazyHTML.text() |> String.trim() == "Student submitted text"
+      assert document |> LazyHTML.query("textarea[name=answer]") |> LazyHTML.tag() == []
     end
   end
 
