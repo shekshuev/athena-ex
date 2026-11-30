@@ -102,6 +102,71 @@ defmodule AthenaWeb.TeachingLive.CohortDetailsTest do
     end
   end
 
+  for {page, group_type, course_type, label} <-
+        [
+          {"cohorts", :academic, :standard, "Course Title"},
+          {"teams", :team, :competition, "Competition"}
+        ] do
+    @tag page: page, group_type: group_type, course_type: course_type, course_label: label
+    test "#{page} sorts both tables independently and links member profiles", ctx do
+      owner = insert(:account, role: insert(:role, permissions: ["admin"]))
+      conn = init_test_session(ctx.conn, %{"account_id" => owner.id})
+      group = insert(:cohort, owner_id: owner.id, type: ctx.group_type)
+
+      mary = insert(:account, login: "z_mary")
+      nick = insert(:account, login: "a_nick")
+      insert(:profile, owner: mary, first_name: "Mary", last_name: "Adams", patronymic: "Jane")
+      insert(:profile, owner: nick, first_name: "Nick", last_name: "Zane")
+      first_member = insert(:cohort_membership, cohort_id: group.id, account_id: mary.id)
+      second_member = insert(:cohort_membership, cohort_id: group.id, account_id: nick.id)
+
+      alpha = insert(:course, owner_id: owner.id, type: ctx.course_type, title: "Alpha")
+      zulu = insert(:course, owner_id: owner.id, type: ctx.course_type, title: "Zulu")
+      first_course = insert(:enrollment, cohort_id: group.id, course_id: alpha.id)
+      second_course = insert(:enrollment, cohort_id: group.id, course_id: zulu.id)
+
+      path = "/teaching/#{ctx.page}/#{group.id}"
+      {:ok, lv, _html} = live(conn, path)
+      assert has_element?(lv, "#memberships a[href='/profile/#{mary.id}']", mary.login)
+      assert has_element?(lv, "#memberships td", "Adams Mary Jane")
+
+      lv |> element("thead a", "Full Name") |> render_click()
+      assert URI.decode(assert_patch(lv)) =~ "order_by[]=full_name"
+
+      assert row_ids(lv, "memberships") ==
+               ["memberships-#{first_member.id}", "memberships-#{second_member.id}"]
+
+      lv |> element("thead a", ctx.course_label) |> render_click()
+      url = assert_patch(lv)
+      query = url |> URI.parse() |> Map.fetch!(:query) |> Plug.Conn.Query.decode()
+      assert %{"order_by" => ["full_name"], "courses" => %{"order_by" => ["title"]}} = query
+
+      assert row_ids(lv, "enrollments") ==
+               ["enrollments-#{first_course.id}", "enrollments-#{second_course.id}"]
+
+      {:ok, lv, _html} = live(conn, url)
+      lv |> element("thead a", "Login") |> render_click()
+
+      query =
+        lv |> assert_patch() |> URI.parse() |> Map.fetch!(:query) |> Plug.Conn.Query.decode()
+
+      assert %{"order_by" => ["login"], "courses" => %{"order_by" => ["title"]}} = query
+
+      assert row_ids(lv, "memberships") ==
+               ["memberships-#{second_member.id}", "memberships-#{first_member.id}"]
+    end
+  end
+
+  defp row_ids(view, table_id) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("##{table_id} > tr")
+    |> LazyHTML.attributes()
+    |> Enum.map(&List.keyfind!(&1, "id", 0))
+    |> Enum.map(&elem(&1, 1))
+  end
+
   describe "CohortDetails page (Add Actions)" do
     test "should open the add student slide-over via URL and preserve params", %{
       conn: conn,

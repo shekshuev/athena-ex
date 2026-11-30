@@ -14,6 +14,7 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
   use AthenaWeb, :live_view
 
   alias Athena.{Engagement, Identity, Learning}
+  alias Athena.Identity.Profile
   alias AthenaWeb.TeachingLive.MembershipFormComponent
   alias AthenaWeb.TeachingLive.EnrollmentFormComponent
   import AthenaWeb.TeachingLive.CohortAnalyticsComponents, only: [gradebook_path: 2]
@@ -22,7 +23,7 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
   on_mount {AthenaWeb.Hooks.Permission, ["cohorts.read", "teams.read"]}
 
   @doc """
-  Initializes the LiveView by fetching the cohort and its non-paginated enrollments.
+  Initializes the LiveView and checks access to the cohort.
   """
   @spec mount(map(), map(), Phoenix.LiveView.Socket.t()) :: {:ok, Phoenix.LiveView.Socket.t()}
   @impl true
@@ -32,18 +33,14 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
     case Learning.get_cohort(user, id) do
       {:ok, cohort} ->
         if Learning.can_view_cohort_processes?(user, cohort) do
-          {:ok, {enrollments, _meta}} =
-            Learning.list_cohort_enrollments(user, id, %{"page_size" => 50})
-
           {:ok,
            socket
            |> assign(:cohort, cohort)
            |> assign(:membership_to_delete, nil)
            |> assign(:enrollment_to_delete, nil)
            |> assign(:confirm_purge, false)
-           |> assign(:enrollments_count, length(enrollments))
            |> stream(:memberships, [])
-           |> stream(:enrollments, enrollments)}
+           |> stream(:enrollments, [])}
         else
           {:ok, push_navigate(socket, to: index_path(cohort))}
         end
@@ -60,22 +57,34 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
           {:noreply, Phoenix.LiveView.Socket.t()}
   @impl true
   def handle_params(params, _url, socket) do
-    flop_params = Map.put_new(params, "page_size", 20)
+    %{cohort: cohort, current_user: user} = socket.assigns
+    members_params = Map.put_new(params, "page_size", 20)
+    courses_params = course_sort_params(params["courses"])
 
-    case Learning.list_cohort_memberships(socket.assigns.cohort.id, flop_params) do
-      {:ok, {memberships, meta}} ->
-        socket =
-          socket
-          |> assign(meta: meta)
-          |> stream(:memberships, memberships, reset: true)
-          |> apply_action(socket.assigns.live_action, params)
-
-        {:noreply, socket}
-
+    with {:ok, {memberships, meta}} <- Learning.list_cohort_memberships(cohort.id, members_params),
+         {:ok, {enrollments, courses_meta}} <-
+           Learning.list_cohort_enrollments(
+             user,
+             cohort.id,
+             Map.put(courses_params, "page_size", 50)
+           ) do
+      {:noreply,
+       socket
+       |> assign(meta: meta, courses_meta: courses_meta, courses_params: courses_params)
+       |> assign(:enrollments_count, courses_meta.total_count)
+       |> stream(:memberships, memberships, reset: true)
+       |> stream(:enrollments, enrollments, reset: true)
+       |> apply_action(socket.assigns.live_action, params)}
+    else
       {:error, _meta} ->
         {:noreply, push_patch(socket, to: show_path(socket.assigns.cohort, %{}))}
     end
   end
+
+  defp course_sort_params(params) when is_map(params),
+    do: Map.take(params, ["order_by", "order_directions"])
+
+  defp course_sort_params(_params), do: %{}
 
   defp apply_action(socket, :index, _params) do
     assign(socket, page_title: socket.assigns.cohort.name)
@@ -230,14 +239,8 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
     {:noreply, stream_insert(socket, :memberships, reloaded)}
   end
 
-  def handle_info({EnrollmentFormComponent, {:saved, enrollment}}, socket) do
-    reloaded = Learning.get_enrollment!(socket.assigns.current_user, enrollment.id)
-
-    {:noreply,
-     socket
-     |> stream_insert(:enrollments, reloaded)
-     |> assign(:enrollments_count, socket.assigns.enrollments_count + 1)}
-  end
+  def handle_info({EnrollmentFormComponent, {:saved, _enrollment}}, socket),
+    do: {:noreply, socket}
 
   @impl true
   def render(assigns) do
@@ -304,9 +307,19 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
           </.button>
         </div>
 
-        <.table id="enrollments" rows={@streams.enrollments}>
+        <% courses_path_fn = fn overrides ->
+          show_path(@cohort, build_query_params(assigns, %{"courses" => overrides}))
+        end %>
+
+        <.table
+          id="enrollments"
+          rows={@streams.enrollments}
+          meta={@courses_meta}
+          path_fn={courses_path_fn}
+        >
           <:col
             :let={{_id, enrollment}}
+            sort="title"
             label={
               if @cohort.type == :team, do: gettext("Competition"), else: gettext("Course Title")
             }
@@ -315,12 +328,12 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
               {if enrollment.course, do: enrollment.course.title, else: gettext("Unknown/Deleted")}
             </span>
           </:col>
-          <:col :let={{_id, enrollment}} label={gettext("Status")}>
+          <:col :let={{_id, enrollment}} label={gettext("Status")} sort="status">
             <.badge tone={enrollment_status_tone(enrollment.status)}>
               {Atom.to_string(enrollment.status) |> String.capitalize()}
             </.badge>
           </:col>
-          <:col :let={{_id, enrollment}} label={gettext("Assigned At")}>
+          <:col :let={{_id, enrollment}} label={gettext("Assigned At")} sort="inserted_at">
             <span class="text-sm opacity-60">
               {TimeZones.format(enrollment.inserted_at, "%d.%m.%Y")}
             </span>
@@ -404,8 +417,17 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
         <% path_fn = fn overrides -> show_path(@cohort, build_query_params(assigns, overrides)) end %>
 
         <.table id="memberships" rows={@streams.memberships} meta={@meta} path_fn={path_fn}>
-          <:col :let={{_id, membership}} label={gettext("Login")}>
-            <span class="font-bold">{membership.account.login}</span>
+          <:col :let={{_id, membership}} label={gettext("Login")} sort="login">
+            <.link
+              :if={membership.account}
+              navigate={~p"/profile/#{membership.account_id}"}
+              class="link link-hover font-bold"
+            >
+              {membership.account.login}
+            </.link>
+          </:col>
+          <:col :let={{_id, membership}} label={gettext("Full Name")} sort="full_name">
+            {member_full_name(membership.account)}
           </:col>
           <:col :let={{_id, membership}} label={gettext("Joined At")} sort="inserted_at">
             <span class="text-sm opacity-60">
@@ -566,12 +588,16 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
       "page" => meta.current_page,
       "page_size" => meta.page_size,
       "order_by" => order_by,
-      "order_directions" => order_directions
+      "order_directions" => order_directions,
+      "courses" => assigns.courses_params
     }
     |> Map.merge(overrides)
-    |> Enum.reject(fn {_, v} -> is_nil(v) or v == "" or v == [] end)
+    |> Enum.reject(fn {_, v} -> v in [nil, "", [], %{}] end)
     |> Map.new()
   end
+
+  defp member_full_name(%{profile: %Profile{} = profile}), do: Profile.full_name(profile)
+  defp member_full_name(_account), do: nil
 
   defp enrollment_status_tone(:active), do: "success"
   defp enrollment_status_tone(:completed), do: "info"

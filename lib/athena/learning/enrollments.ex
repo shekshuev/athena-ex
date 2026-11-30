@@ -32,6 +32,10 @@ defmodule Athena.Learning.Enrollments do
       Enrollment
       |> where(cohort_id: ^cohort_id)
       |> scope_enrollments(user)
+      |> join(:left, [e], c in Athena.Content.Course,
+        on: c.id == e.course_id and is_nil(c.deleted_at),
+        as: :course
+      )
 
     case Flop.validate_and_run(base_query, params, for: Enrollment) do
       {:ok, {enrollments, meta}} ->
