@@ -32,7 +32,8 @@ defmodule Athena.Learning.InteractionAuthorizationTest do
 
     test "rejects foreign lessons and courses, missing IDs and non-button blocks", ctx do
       own = button(ctx.section, 10)
-      foreign_lesson = insert(:section, course: ctx.course)
+      # Equal order/timestamps can put this lesson first and gate the own block.
+      foreign_lesson = insert(:section, course: ctx.course, order: ctx.section.order + 10)
       foreign_course = insert(:section)
       lesson_gate = button(foreign_lesson, 10)
       course_gate = button(foreign_course, 10)
