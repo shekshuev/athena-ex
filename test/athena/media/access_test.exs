@@ -66,6 +66,24 @@ defmodule Athena.Media.AccessTest do
     assert {:ok, _} = Media.download_url(reader, key)
   end
 
+  test "media lookup treats LIKE metacharacters literally and requires an exact URL", ctx do
+    key = "courses/#{ctx.course.id}/image_100%!done.png"
+
+    insert(:block,
+      section: ctx.section,
+      content: %{"nested" => [%{"url" => "/media/#{key}.other"}]}
+    )
+
+    assert {:error, :forbidden} = Media.download_url(ctx.user, key)
+
+    insert(:block,
+      section: ctx.section,
+      content: %{"nested" => [%{"url" => "/media/#{key}"}]}
+    )
+
+    assert {:ok, _} = Media.download_url(ctx.user, key)
+  end
+
   test "legacy unregistered submission files remain available to their author and grader", ctx do
     key = "courses/#{ctx.course.id}/legacy-answer.pdf"
     block = insert(:block, section: ctx.section, type: :file_assignment)

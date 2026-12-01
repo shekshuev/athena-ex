@@ -34,7 +34,10 @@ defmodule Athena.Content.MediaAccess do
   defp referenced?(key) do
     Enum.any?([Block, LibraryBlock], fn schema ->
       schema
-      |> where([b], fragment("strpos(?::text, ?) > 0", b.content, ^("/media/" <> key)))
+      |> where(
+        [b],
+        fragment("?::text LIKE ? ESCAPE '!'", b.content, ^Media.reference_search_pattern(key))
+      )
       |> select([b], b.content)
       |> Repo.all()
       |> Enum.any?(&Media.references_key?(&1, key))
@@ -54,7 +57,10 @@ defmodule Athena.Content.MediaAccess do
   defp library_reference?(user, key) do
     LibraryBlock
     |> LibraryAccess.scope_reads(user)
-    |> where([b], fragment("strpos(?::text, ?) > 0", b.content, ^("/media/" <> key)))
+    |> where(
+      [b],
+      fragment("?::text LIKE ? ESCAPE '!'", b.content, ^Media.reference_search_pattern(key))
+    )
     |> select([b], b.content)
     |> Repo.all()
     |> Enum.any?(&Media.references_key?(&1, key))
@@ -65,7 +71,8 @@ defmodule Athena.Content.MediaAccess do
       from(b in Block,
         join: s in Section,
         on: s.id == b.section_id,
-        where: fragment("strpos(?::text, ?) > 0", b.content, ^("/media/" <> key)),
+        where:
+          fragment("?::text LIKE ? ESCAPE '!'", b.content, ^Media.reference_search_pattern(key)),
         select: {s.course_id, b.id, b.content}
       )
       |> Repo.all()

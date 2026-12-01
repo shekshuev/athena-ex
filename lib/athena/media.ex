@@ -341,6 +341,12 @@ defmodule Athena.Media do
     end
   end
 
+  @doc "Escaped LIKE prefilter for JSON media references; callers must still check exact references."
+  def reference_search_pattern(key) do
+    escaped = String.replace("/media/" <> key, ["!", "%", "_"], &("!" <> &1))
+    "%" <> escaped <> "%"
+  end
+
   @doc "Checks an exact /media URL reference within JSON content."
   def references_key?(value, key) when is_binary(value), do: value == "/media/" <> key
 

@@ -2,7 +2,7 @@
 # Pulls the athena-ex web + runner images from GHCR, packs them into
 # tarballs, ships them to a server with no outbound internet access over
 # SSH (password auth), loads them there, and restarts only the app
-# containers (athena_web, athena_runner_db/compiled/script/jvm/dotnet, athena_runner_pg).
+# containers and ephemeral SQL services, using the checked-out Compose/config files.
 # postgres/minio/minio-init are never touched – they hold production data
 # and don't need to change on an app redeploy.
 #
@@ -19,6 +19,9 @@
 # Requires on the server: docker, docker compose, a ~/athena directory with
 # docker-compose.prod.yml + .env already in place (see README.md).
 set -euo pipefail
+
+SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+PROJECT_DIR=$(dirname -- "$SCRIPT_DIR")
 
 usage() {
   echo "Usage: $0 <ssh_host> <ssh_user> <ssh_password> [--version vX.Y.Z] [--image-os u22|u24]" >&2
@@ -72,6 +75,8 @@ VARIANTS=(web runner-db runner-compiled runner-script runner-jvm runner-dotnet)
 # Only these get stopped/recreated. postgres, minio, minio-init are
 # deliberately excluded – they're not part of this list.
 APP_SERVICES=(athena_web athena_runner_db athena_runner_compiled athena_runner_script athena_runner_jvm athena_runner_dotnet athena_runner_pg)
+SQL_SERVICES=(athena_runner_mysql athena_runner_clickhouse)
+SQL_IMAGES=(mariadb:11.4 clickhouse/clickhouse-server:25.8 postgres:16-alpine)
 
 TAG="${VERSION}-${IMAGE_OS}"
 LATEST_TAG="latest-${IMAGE_OS}"
@@ -88,12 +93,35 @@ echo "==> Pulling images (tag: ${TAG})"
 for variant in "${VARIANTS[@]}"; do
   docker pull "ghcr.io/${GHCR_OWNER}/athena-ex-${variant}:${TAG}"
 done
+for image in "${SQL_IMAGES[@]}"; do
+  docker pull "$image"
+done
 
 echo "==> Saving images to ${WORKDIR}"
 for variant in "${VARIANTS[@]}"; do
   docker save "ghcr.io/${GHCR_OWNER}/athena-ex-${variant}:${TAG}" \
     | gzip > "${WORKDIR}/athena-ex-${variant}-${TAG}.tar.gz"
 done
+docker save "${SQL_IMAGES[@]}" | gzip > "${WORKDIR}/athena-sql-${TAG}.tar.gz"
+
+echo "==> Checking remote image OS and backing up deployment configuration"
+ssh bash -s <<EOF
+set -euo pipefail
+cd ~/${REMOTE_DIR}
+if ! docker compose -f docker-compose.prod.yml config --images | grep -Fxq 'ghcr.io/${GHCR_OWNER}/athena-ex-web:${LATEST_TAG}'; then
+  echo 'Remote IMAGE_OS does not match --image-os ${IMAGE_OS}; deployment aborted.' >&2
+  exit 1
+fi
+backup_dir="deployment-backups/\$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "\$backup_dir" docker/clickhouse
+cp docker-compose.prod.yml "\$backup_dir/"
+if [ -f docker/clickhouse/execution.xml ]; then
+  cp docker/clickhouse/execution.xml "\$backup_dir/"
+fi
+EOF
+
+scp "${PROJECT_DIR}/docker-compose.prod.yml" "${SSH_USER}@${SSH_HOST}:~/${REMOTE_DIR}/"
+scp "${PROJECT_DIR}/docker/clickhouse/execution.xml" "${SSH_USER}@${SSH_HOST}:~/${REMOTE_DIR}/docker/clickhouse/"
 
 echo "==> Copying tarballs to ${SSH_USER}@${SSH_HOST}:~/${REMOTE_DIR}/"
 scp "${WORKDIR}"/*.tar.gz "${SSH_USER}@${SSH_HOST}:~/${REMOTE_DIR}/"
@@ -103,7 +131,9 @@ ssh bash -s <<EOF
 set -euo pipefail
 cd ~/${REMOTE_DIR}
 
-for f in athena-ex-*-${TAG}.tar.gz; do
+docker compose -f docker-compose.prod.yml config --quiet
+
+for f in athena-ex-*-${TAG}.tar.gz athena-sql-${TAG}.tar.gz; do
   echo "Loading \$f"
   gunzip -c "\$f" | docker load
   rm -f "\$f"
@@ -113,6 +143,9 @@ for variant in ${VARIANTS[@]}; do
   docker tag "ghcr.io/${GHCR_OWNER}/athena-ex-\${variant}:${TAG}" \
              "ghcr.io/${GHCR_OWNER}/athena-ex-\${variant}:${LATEST_TAG}"
 done
+
+docker compose -f docker-compose.prod.yml up -d --no-deps --wait --wait-timeout 180 \
+  ${SQL_SERVICES[@]}
 
 docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate \
   ${APP_SERVICES[@]}
