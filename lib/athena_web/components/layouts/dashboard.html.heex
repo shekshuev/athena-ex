@@ -92,6 +92,7 @@
             </div>
             <span
               :if={Map.get(assigns, :unread_conversations_count, 0) > 0}
+              id="messenger-unread-badge"
               class="badge badge-primary badge-sm group-[.is-collapsed]/sidebar:hidden"
             >
               {@unread_conversations_count}

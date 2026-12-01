@@ -8,6 +8,7 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
 
   alias Athena.Identity
   alias Athena.Messaging
+  alias Phoenix.LiveView.JS
   import AthenaWeb.MessengerLive.MessageComponent, only: [message_bubble: 1]
 
   @impl true
@@ -15,7 +16,8 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
     {:ok,
      socket
      |> assign(assigns)
-     |> assign_new(:has_more, fn -> true end)}
+     |> assign_new(:has_more, fn -> true end)
+     |> assign_new(:participants, fn -> nil end)}
   end
 
   @impl true
@@ -46,6 +48,19 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
     end
   end
 
+  def handle_event("open_chat_info", _params, socket) do
+    participants =
+      socket.assigns.current_user
+      |> Messaging.list_participant_accounts(socket.assigns.conversation)
+      |> Enum.sort_by(&{String.downcase(Identity.display_name(&1)), &1.login})
+
+    {:noreply, assign(socket, :participants, if(participants == [], do: nil, else: participants))}
+  end
+
+  def handle_event("close_chat_info", _params, socket) do
+    {:noreply, assign(socket, :participants, nil)}
+  end
+
   def handle_event("load_more", _params, socket) do
     {:noreply, socket}
   end
@@ -62,29 +77,103 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="flex flex-col h-full" id={@id}>
+    <div class="flex min-h-0 flex-col h-full" id={@id}>
       <div class="h-16 flex items-center gap-3 px-4 border-b border-base-300 shrink-0">
         <.button navigate={~p"/messenger"} variant="ghost" size="sm" class="btn-square sm:hidden">
           <.icon name="hero-arrow-left" class="size-5" />
         </.button>
 
-        <.avatar
-          initials={String.slice(header_title(@conversation), 0..1)}
-          size="w-9"
-          text_size="text-xs"
-          color={if @conversation.kind == :cohort, do: "secondary", else: "neutral"}
-        />
+        <button
+          type="button"
+          id={"chat-info-trigger-#{@conversation.id}"}
+          class="flex min-w-0 flex-1 items-center gap-3 rounded-box px-2 py-1 text-left hover:bg-base-200 focus-visible:outline-2 focus-visible:outline-primary"
+          phx-click="open_chat_info"
+          phx-target={@myself}
+          aria-haspopup="dialog"
+          aria-expanded={to_string(@participants != nil)}
+          title={gettext("Chat info")}
+        >
+          <.avatar
+            initials={String.slice(header_title(@conversation), 0..1)}
+            size="w-9"
+            text_size="text-xs"
+            color={if @conversation.kind == :cohort, do: "secondary", else: "neutral"}
+          />
 
-        <div class="min-w-0">
-          <div class="font-bold truncate">{header_title(@conversation)}</div>
-          <div class="text-xs text-base-content/50 truncate">{header_subtitle(assigns)}</div>
-        </div>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate font-bold">{header_title(@conversation)}</span>
+            <span
+              id={"thread-status-#{@conversation.id}"}
+              class="block truncate text-xs text-base-content/50"
+              aria-live="polite"
+            >
+              {header_subtitle(assigns)}
+            </span>
+          </span>
+          <.icon name="hero-information-circle" class="size-5 shrink-0 text-base-content/60" />
+        </button>
       </div>
 
+      <.modal
+        :if={@participants}
+        id={"chat-info-#{@conversation.id}"}
+        show={true}
+        on_cancel={close_chat_info(@conversation.id, @myself)}
+      >
+        <.focus_wrap
+          id={"chat-info-dialog-#{@conversation.id}"}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={"chat-info-title-#{@conversation.id}"}
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h2 id={"chat-info-title-#{@conversation.id}"} class="wrap-anywhere text-lg font-bold">
+                {header_title(@conversation)}
+              </h2>
+              <p class="text-sm text-base-content/60">{gettext("Participants")}</p>
+            </div>
+            <button
+              type="button"
+              id={"chat-info-close-#{@conversation.id}"}
+              class="btn btn-ghost btn-sm btn-square"
+              aria-label={gettext("Close")}
+              phx-click={close_chat_info(@conversation.id, @myself)}
+              phx-mounted={JS.focus()}
+            >
+              <.icon name="hero-x-mark" class="size-5" />
+            </button>
+          </div>
+
+          <ul class="mt-3 divide-y divide-base-200">
+            <li :for={account <- @participants}>
+              <.link
+                navigate={~p"/profile/#{account.id}"}
+                class="flex items-center gap-3 rounded-box px-2 py-2 hover:bg-base-200"
+              >
+                <.avatar
+                  src={account.profile && account.profile.avatar_url}
+                  initials={String.slice(Identity.display_name(account), 0, 2)}
+                  size="w-9"
+                  text_size="text-xs"
+                />
+                <span class="min-w-0">
+                  <span class="block truncate font-semibold">{Identity.display_name(account)}</span>
+                  <span class="block truncate text-sm text-base-content/60">@{account.login}</span>
+                </span>
+              </.link>
+            </li>
+          </ul>
+        </.focus_wrap>
+      </.modal>
+
       <div
-        class="flex-1 overflow-y-auto px-4 py-3 space-y-2"
+        class="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-2"
         id={"messages-#{@conversation.id}"}
         phx-update="stream"
+        phx-hook="MessageViewport"
+        data-conversation-id={@conversation.id}
+        data-scroll-target={@scroll_target}
       >
         <div :for={{dom_id, item} <- @messages} id={dom_id} class="py-0.5">
           <div :if={divider?(item)} id="read-divider" class="flex items-center gap-2 my-2">
@@ -97,8 +186,9 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
 
           <.message_bubble
             :if={!divider?(item)}
-            message={item}
-            own={item.account_id == @current_user.id}
+            message={item.message}
+            own={item.own?}
+            read={item.read?}
             myself={@myself}
           />
         </div>
@@ -116,7 +206,12 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
     """
   end
 
-  defp divider?(%{kind: :divider}), do: true
+  defp close_chat_info(conversation_id, target) do
+    JS.push("close_chat_info", target: target)
+    |> JS.focus(to: "#chat-info-trigger-#{conversation_id}")
+  end
+
+  defp divider?(%{id: "read-divider"}), do: true
   defp divider?(_item), do: false
 
   defp header_title(%{kind: :direct, other_participant: nil}), do: gettext("Unknown user")
@@ -147,7 +242,7 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
     if typing?(assigns), do: gettext("typing…"), else: gettext("Group chat")
   end
 
-  defp typing?(%{typing_accounts: typing_accounts}), do: map_size(typing_accounts) > 0
+  defp typing?(%{typing_accounts: typing_accounts}), do: MapSet.size(typing_accounts) > 0
 
   defp relative_time(datetime) do
     diff = DateTime.diff(DateTime.utc_now(), datetime, :second)

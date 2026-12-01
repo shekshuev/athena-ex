@@ -1,8 +1,7 @@
 defmodule AthenaWeb.MessengerLive.ComposerComponent do
   @moduledoc """
   The message input: enforces the character limit (mirrored from
-  `Athena.Messaging.Message.max_length/0`), broadcasts a throttled "typing"
-  event, offers `@mention` autocomplete in cohort chats, and posts the
+  `Athena.Messaging.Message.max_length/0`), reports typing activity, offers `@mention` autocomplete in cohort chats, and posts the
   message on submit.
 
   Enter sends the message; Shift+Enter inserts a newline (handled by the
@@ -19,7 +18,6 @@ defmodule AthenaWeb.MessengerLive.ComposerComponent do
   alias Athena.Messaging
   alias Athena.Messaging.Message
 
-  @typing_throttle_ms 2000
   @mention_regex ~r/@([\p{L}\p{N}_]*)$/u
 
   @impl true
@@ -28,7 +26,6 @@ defmodule AthenaWeb.MessengerLive.ComposerComponent do
      socket
      |> assign(assigns)
      |> assign_new(:body, fn -> "" end)
-     |> assign_new(:last_typing_broadcast_at, fn -> nil end)
      |> assign_new(:mention_suggestions, fn -> [] end)
      |> assign_new(:highlighted_mention_index, fn -> 0 end)
      |> assign_new(:selected_mentions, fn -> [] end)
@@ -37,9 +34,10 @@ defmodule AthenaWeb.MessengerLive.ComposerComponent do
 
   @impl true
   def handle_event("typing", %{"body" => body}, socket) do
+    report_typing(socket, String.trim(body) != "")
+
     {:noreply,
      socket
-     |> maybe_broadcast_typing()
      |> assign(:body, body)
      |> update_mention_suggestions(body)}
   end
@@ -83,6 +81,8 @@ defmodule AthenaWeb.MessengerLive.ComposerComponent do
                "mention_account_ids" => mention_ids
              }) do
           {:ok, _message} ->
+            report_typing(socket, false)
+
             {:noreply,
              socket
              |> assign(:body, "")
@@ -155,16 +155,8 @@ defmodule AthenaWeb.MessengerLive.ComposerComponent do
       String.contains?(String.downcase(account.login), query)
   end
 
-  defp maybe_broadcast_typing(socket) do
-    now = System.monotonic_time(:millisecond)
-    last = socket.assigns.last_typing_broadcast_at
-
-    if is_nil(last) or now - last > @typing_throttle_ms do
-      Messaging.broadcast_typing(socket.assigns.current_user, socket.assigns.conversation)
-      assign(socket, :last_typing_broadcast_at, now)
-    else
-      socket
-    end
+  defp report_typing(socket, typing?) do
+    send(self(), {__MODULE__, :typing, socket.assigns.conversation.id, typing?})
   end
 
   @impl true

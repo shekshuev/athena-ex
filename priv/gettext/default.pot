@@ -11607,3 +11607,19 @@ msgstr ""
 #: lib/athena_web/live/admin_live/settings.ex:86
 msgid "Applies to accounts whose role has no custom file quota."
 msgstr ""
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Read"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Sent"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Chat info"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Participants"
+msgstr ""

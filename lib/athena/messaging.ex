@@ -10,9 +10,13 @@ defmodule Athena.Messaging do
   defdelegate get_conversation(user, id), to: Conversations
   defdelegate find_or_create_direct_conversation(user, other_account_id), to: Conversations
   defdelegate mark_read(user, conversation), to: Conversations
+  defdelegate mark_read_through(user, conversation, message_id), to: Conversations
+  defdelegate read_by_all_at(user, conversation), to: Conversations
+  defdelegate participant?(user, conversation), to: Conversations
   defdelegate get_last_read_at(user, conversation), to: Conversations
   defdelegate count_unread_conversations(user), to: Conversations
   defdelegate list_participant_accounts(conversation), to: Conversations
+  defdelegate list_participant_accounts(user, conversation), to: Conversations
 
   # Cohort-lifecycle hook points, called from Athena.Learning.Cohorts.
   defdelegate ensure_cohort_conversation(cohort), to: Conversations
@@ -24,5 +28,4 @@ defmodule Athena.Messaging do
   defdelegate post_message(user, conversation, attrs), to: Messages
   defdelegate edit_message(user, message, attrs \\ %{}), to: Messages
   defdelegate delete_message(user, message), to: Messages
-  defdelegate broadcast_typing(user, conversation), to: Messages
 end

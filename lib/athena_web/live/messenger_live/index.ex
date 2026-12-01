@@ -7,6 +7,10 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   alias Athena.Identity
   alias Athena.Messaging
+  alias AthenaWeb.MessengerLive.ComposerComponent
+  alias AthenaWeb.Presence
+
+  @typing_idle_ms 4000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -14,7 +18,9 @@ defmodule AthenaWeb.MessengerLive.Index do
       socket
       |> assign(:conversation, nil)
       |> assign(:subscribed_conversation_id, nil)
-      |> assign(:typing_accounts, %{})
+      |> assign(:typing_timeout, nil)
+      |> assign(:typing?, false)
+      |> assign(:typing_accounts, MapSet.new())
       |> assign(:online_account_ids, online_account_ids())
       |> assign(:full_bleed, true)
       |> load_conversations()
@@ -51,21 +57,28 @@ defmodule AthenaWeb.MessengerLive.Index do
 
     case Messaging.get_conversation(user, id) do
       {:ok, conversation} ->
-        # Captured *before* anything marks the conversation read, so the
-        # "new messages" divider reflects where the user's read cursor was
-        # when they opened it, not the position it's about to move to.
+        socket =
+          socket
+          |> unsubscribe_conversation()
+          |> subscribe_conversation(conversation.id)
+          |> assign(:conversation, conversation)
+
         last_read_at = Messaging.get_last_read_at(user, conversation)
         messages = Messaging.list_messages(conversation)
-        has_unread = conversation.unread_count > 0
+        read_by_all_at = Messaging.read_by_all_at(user, conversation)
+        items = Enum.map(messages, &message_item(&1, user.id, read_by_all_at))
+        items = divider_items(items, last_read_at, user.id)
 
         socket
-        |> unsubscribe_conversation()
-        |> subscribe_conversation(conversation.id)
-        |> assign(:conversation, conversation)
-        |> assign(:typing_accounts, %{})
+        |> assign(:typing_accounts, typing_accounts(conversation.id, user.id))
+        |> assign(:read_by_all_at, read_by_all_at)
+        |> assign(:sent_items, Map.new(Enum.filter(items, & &1.own?), &{&1.id, &1}))
+        |> assign(
+          :scroll_target,
+          if(Enum.any?(items, &(&1.id == "read-divider")), do: "read-divider", else: "bottom")
+        )
         |> assign(:page_title, conversation_title(conversation))
-        |> stream(:messages, divider_items(messages, last_read_at, has_unread), reset: true)
-        |> push_event("scroll_thread", %{to: if(has_unread, do: "read-divider", else: "bottom")})
+        |> stream(:messages, items, reset: true)
 
       {:error, :not_found} ->
         socket
@@ -74,25 +87,32 @@ defmodule AthenaWeb.MessengerLive.Index do
     end
   end
 
-  # Inserts a synthetic `%{id: "read-divider", kind: :divider}` marker
-  # right before the first message the user hasn't seen yet, so the stream
-  # (and `ThreadComponent`'s template) can render a "new messages" line
-  # there. Plain map, not a `Message` struct, deliberately – it flows
-  # through the same stream as real messages (Phoenix.LiveView.LiveStream
-  # only needs an `:id`), and `divider?/1` tells them apart.
-  defp divider_items(messages, _last_read_at, false), do: messages
-
-  defp divider_items(messages, last_read_at, true) do
+  defp divider_items(items, last_read_at, user_id) do
     index =
-      Enum.find_index(messages, fn m ->
-        is_nil(last_read_at) or DateTime.compare(m.inserted_at, last_read_at) == :gt
+      Enum.find_index(items, fn %{message: message} ->
+        message.account_id != user_id and is_nil(message.deleted_at) and
+          (is_nil(last_read_at) or DateTime.compare(message.inserted_at, last_read_at) == :gt)
       end)
 
     case index do
-      nil -> messages
-      idx -> List.insert_at(messages, idx, %{id: "read-divider", kind: :divider})
+      nil -> items
+      idx -> List.insert_at(items, idx, %{id: "read-divider", own?: false})
     end
   end
+
+  defp message_item(message, user_id, read_by_all_at) do
+    own? = message.account_id == user_id
+
+    %{
+      id: message.id,
+      message: message,
+      own?: own?,
+      read?: own? and read_at?(read_by_all_at, message.inserted_at)
+    }
+  end
+
+  defp read_at?(nil, _inserted_at), do: false
+  defp read_at?(read_at, inserted_at), do: DateTime.compare(read_at, inserted_at) != :lt
 
   @impl true
   def handle_event("select_conversation", %{"id" => id}, socket) do
@@ -101,6 +121,22 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   def handle_event("new_conversation", _params, socket) do
     {:noreply, push_patch(socket, to: ~p"/messenger/new")}
+  end
+
+  def handle_event(
+        "messages_seen",
+        %{"conversation_id" => id, "message_id" => message_id},
+        socket
+      ) do
+    if current_conversation?(socket, id) do
+      Messaging.mark_read_through(
+        socket.assigns.current_user,
+        socket.assigns.conversation,
+        message_id
+      )
+    end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -112,21 +148,24 @@ defmodule AthenaWeb.MessengerLive.Index do
     {:noreply, maybe_update_message(socket, message)}
   end
 
-  def handle_info({:typing, account_id}, socket) do
-    current_user_id = socket.assigns.current_user.id
-
-    case account_id do
-      ^current_user_id ->
-        {:noreply, socket}
-
-      _ ->
-        Process.send_after(self(), {:clear_typing, account_id}, 4000)
-        {:noreply, update(socket, :typing_accounts, &Map.put(&1, account_id, true))}
+  def handle_info({ComposerComponent, :typing, id, typing?}, socket) do
+    if current_conversation?(socket, id) do
+      {:noreply, set_typing(socket, typing?)}
+    else
+      {:noreply, socket}
     end
   end
 
-  def handle_info({:clear_typing, account_id}, socket) do
-    {:noreply, update(socket, :typing_accounts, &Map.delete(&1, account_id))}
+  def handle_info({:timeout, timer, :typing_idle}, %{assigns: %{typing_timeout: timer}} = socket) do
+    {:noreply, set_typing(socket, false)}
+  end
+
+  def handle_info({:conversation_read, id, reader_id}, socket) do
+    if current_conversation?(socket, id) and reader_id != socket.assigns.current_user.id do
+      {:noreply, refresh_receipts(socket)}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_info({:conversation_participants_changed, conversation_id}, socket) do
@@ -142,8 +181,17 @@ defmodule AthenaWeb.MessengerLive.Index do
     {:noreply, push_patch(socket, to: ~p"/messenger/#{conversation.id}")}
   end
 
-  def handle_info(%{event: "presence_diff", payload: payload}, socket) do
-    {:noreply, apply_presence_diff(socket, payload)}
+  def handle_info(%{event: "presence_diff", topic: "presence:lobby"}, socket) do
+    {:noreply, assign(socket, :online_account_ids, online_account_ids())}
+  end
+
+  def handle_info(%{event: "presence_diff", topic: "conversation:" <> id}, socket) do
+    if current_conversation?(socket, id) do
+      {:noreply,
+       assign(socket, :typing_accounts, typing_accounts(id, socket.assigns.current_user.id))}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_info({:went_offline, account_id}, socket) do
@@ -152,14 +200,53 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp apply_presence_diff(socket, %{joins: joins, leaves: leaves}) do
-    online =
-      socket.assigns.online_account_ids
-      |> MapSet.union(MapSet.new(Map.keys(joins)))
-      |> MapSet.difference(MapSet.new(Map.keys(leaves)))
-
-    assign(socket, :online_account_ids, online)
+  defp typing_accounts(id, user_id) do
+    "conversation:#{id}"
+    |> Presence.list()
+    |> Map.keys()
+    |> MapSet.new()
+    |> MapSet.delete(user_id)
   end
+
+  defp set_typing(socket, typing?) do
+    if timer = socket.assigns.typing_timeout, do: Process.cancel_timer(timer)
+
+    socket = assign(socket, :typing_timeout, nil)
+
+    if typing? and connected?(socket) do
+      start_or_extend_typing(socket)
+    else
+      stop_typing(socket)
+    end
+  end
+
+  defp start_or_extend_typing(socket) do
+    %{current_user: user, conversation: conversation} = socket.assigns
+
+    typing? =
+      socket.assigns.typing? or
+        (Messaging.participant?(user, conversation) and
+           match?(
+             {:ok, _},
+             Presence.track(self(), "conversation:#{conversation.id}", user.id, %{})
+           ))
+
+    if typing? do
+      timer = :erlang.start_timer(@typing_idle_ms, self(), :typing_idle)
+      assign(socket, typing?: true, typing_timeout: timer)
+    else
+      socket
+    end
+  end
+
+  defp stop_typing(
+         %{assigns: %{typing?: true, current_user: user, conversation: conversation}} = socket
+       ) do
+    Presence.untrack(self(), "conversation:#{conversation.id}", user.id)
+    assign(socket, :typing?, false)
+  end
+
+  defp stop_typing(socket), do: socket
 
   defp maybe_refresh_other_participant(socket, account_id) do
     case socket.assigns.conversation do
@@ -173,16 +260,14 @@ defmodule AthenaWeb.MessengerLive.Index do
   end
 
   defp online_account_ids do
-    "presence:lobby" |> AthenaWeb.Presence.list() |> Map.keys() |> MapSet.new()
+    "presence:lobby" |> Presence.list() |> Map.keys() |> MapSet.new()
   end
 
   defp maybe_append_message(socket, message) do
     if current_conversation?(socket, message.conversation_id) do
-      Messaging.mark_read(socket.assigns.current_user, socket.assigns.conversation)
-
       socket
-      |> stream_insert(:messages, message)
-      |> push_event("scroll_thread", %{to: "bottom"})
+      |> put_message(message)
+      |> push_event("scroll_thread", %{conversation_id: message.conversation_id, to: "bottom"})
     else
       socket
     end
@@ -190,9 +275,34 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   defp maybe_update_message(socket, message) do
     if current_conversation?(socket, message.conversation_id) do
-      stream_insert(socket, :messages, message)
+      put_message(socket, message)
     else
       socket
+    end
+  end
+
+  defp put_message(socket, message) do
+    item = message_item(message, socket.assigns.current_user.id, socket.assigns.read_by_all_at)
+
+    socket =
+      if item.own?, do: update(socket, :sent_items, &Map.put(&1, item.id, item)), else: socket
+
+    stream_insert(socket, :messages, item)
+  end
+
+  defp refresh_receipts(socket) do
+    %{current_user: user, conversation: conversation, sent_items: sent_items} = socket.assigns
+    read_by_all_at = Messaging.read_by_all_at(user, conversation)
+
+    if read_by_all_at == socket.assigns.read_by_all_at do
+      socket
+    else
+      sent_items
+      |> Map.values()
+      |> Enum.reject(&(&1.read? == read_at?(read_by_all_at, &1.message.inserted_at)))
+      |> Enum.reduce(assign(socket, :read_by_all_at, read_by_all_at), fn item, acc ->
+        put_message(acc, item.message)
+      end)
     end
   end
 
@@ -201,7 +311,7 @@ defmodule AthenaWeb.MessengerLive.Index do
       %{id: ^conversation_id} = conversation ->
         case Messaging.get_conversation(socket.assigns.current_user, conversation.id) do
           {:ok, refreshed} ->
-            assign(socket, :conversation, refreshed)
+            socket |> assign(:conversation, refreshed) |> refresh_receipts()
 
           {:error, :not_found} ->
             socket
@@ -229,26 +339,11 @@ defmodule AthenaWeb.MessengerLive.Index do
 
       id ->
         if connected?(socket), do: Phoenix.PubSub.unsubscribe(Athena.PubSub, "conversation:#{id}")
-        mark_current_conversation_read(socket)
-        assign(socket, :subscribed_conversation_id, nil)
-    end
-  end
 
-  # Marking read happens when *leaving* a conversation (here, and in
-  # `terminate/2` for a closed tab/navigated-away socket) rather than the
-  # instant it's opened – that's what leaves a window, however brief, for
-  # the "new messages" divider built in `apply_action/3` to actually mean
-  # something.
-  defp mark_current_conversation_read(socket) do
-    if conversation = socket.assigns[:conversation] do
-      Messaging.mark_read(socket.assigns.current_user, conversation)
+        socket
+        |> set_typing(false)
+        |> assign(:subscribed_conversation_id, nil)
     end
-  end
-
-  @impl true
-  def terminate(_reason, socket) do
-    mark_current_conversation_read(socket)
-    :ok
   end
 
   defp load_conversations(socket) do
@@ -274,7 +369,10 @@ defmodule AthenaWeb.MessengerLive.Index do
   def render(assigns) do
     ~H"""
     <div class="flex h-full border-t border-base-300">
-      <div class="w-full sm:w-80 shrink-0 border-r border-base-300 flex flex-col bg-base-100">
+      <div class={[
+        "w-full sm:w-80 shrink-0 border-r border-base-300 flex-col bg-base-100",
+        if(@live_action == :index, do: "flex", else: "hidden sm:flex")
+      ]}>
         <.live_component
           module={AthenaWeb.MessengerLive.ConversationListComponent}
           id="conversation-list"
@@ -305,6 +403,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           conversation={@conversation}
           current_user={@current_user}
           messages={@streams.messages}
+          scroll_target={@scroll_target}
           typing_accounts={@typing_accounts}
           online_account_ids={@online_account_ids}
         />

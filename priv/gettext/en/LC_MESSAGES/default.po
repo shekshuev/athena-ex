@@ -11329,3 +11329,19 @@ msgstr "Default personal file quota (MiB)"
 #: lib/athena_web/live/admin_live/settings.ex:86
 msgid "Applies to accounts whose role has no custom file quota."
 msgstr "Applies to accounts whose role has no custom file quota."
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Read"
+msgstr "Read"
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Sent"
+msgstr "Sent"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Chat info"
+msgstr "Chat info"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Participants"
+msgstr "Participants"

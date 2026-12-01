@@ -39,3 +39,98 @@ MessengerHooks.ComposerKeydown = {
     this.el.removeEventListener("keydown", this.handleKeydown);
   },
 };
+
+MessengerHooks.MessageViewport = {
+  mounted() {
+    this.visibleMessages = new Set();
+    this.observedMessages = new Set();
+    this.connected = true;
+
+    this.observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting && entry.intersectionRect.height > 0) {
+          this.visibleMessages.add(entry.target);
+        } else {
+          this.visibleMessages.delete(entry.target);
+        }
+      }
+      this.reportVisible();
+    }, { root: this.el, threshold: [0, 0.01] });
+
+    this.reportOnFocus = () => this.reportVisible();
+    window.addEventListener("focus", this.reportOnFocus);
+    document.addEventListener("visibilitychange", this.reportOnFocus);
+
+    this.handleEvent("scroll_thread", ({ conversation_id, to }) => {
+      if (conversation_id === this.el.dataset.conversationId) this.scrollThread(to);
+    });
+
+    this.scrollThread(this.el.dataset.scrollTarget);
+    this.observeMessages();
+  },
+
+  updated() {
+    this.observeMessages();
+  },
+
+  disconnected() {
+    this.connected = false;
+  },
+
+  reconnected() {
+    this.connected = true;
+    this.lastSeenAt = null;
+    this.reportVisible();
+  },
+
+  destroyed() {
+    this.observer.disconnect();
+    window.removeEventListener("focus", this.reportOnFocus);
+    document.removeEventListener("visibilitychange", this.reportOnFocus);
+  },
+
+  observeMessages() {
+    const currentMessages = new Set(this.el.querySelectorAll("[data-incoming-id]"));
+
+    for (const message of this.observedMessages) {
+      if (!currentMessages.has(message)) {
+        this.observer.unobserve(message);
+        this.visibleMessages.delete(message);
+      }
+    }
+
+    for (const message of currentMessages) {
+      if (!this.observedMessages.has(message)) this.observer.observe(message);
+    }
+
+    this.observedMessages = currentMessages;
+  },
+
+  reportVisible() {
+    if (!this.connected || document.hidden || !document.hasFocus()) return;
+
+    let newest;
+    for (const message of this.visibleMessages) {
+      if (!message.dataset.incomingId || !this.el.contains(message)) continue;
+      if (!newest || message.dataset.sentAt > newest.dataset.sentAt) newest = message;
+    }
+
+    if (!newest || (this.lastSeenAt && newest.dataset.sentAt <= this.lastSeenAt)) return;
+
+    this.lastSeenAt = newest.dataset.sentAt;
+    this.pushEvent("messages_seen", {
+      conversation_id: this.el.dataset.conversationId,
+      message_id: newest.dataset.incomingId,
+    });
+  },
+
+  scrollThread(to) {
+    const divider = to === "read-divider" && this.el.querySelector("#read-divider");
+    if (divider) {
+      this.el.scrollTop += divider.getBoundingClientRect().top -
+        this.el.getBoundingClientRect().top - this.el.clientHeight / 2;
+    } else {
+      this.el.scrollTop = this.el.scrollHeight;
+    }
+  },
+};

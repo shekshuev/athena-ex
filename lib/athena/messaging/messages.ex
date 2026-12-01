@@ -1,14 +1,20 @@
 defmodule Athena.Messaging.Messages do
   @moduledoc """
   Internal business logic for posting, editing, deleting, and listing
-  messages within a conversation, plus lightweight ephemeral typing
-  broadcasts.
+  messages within a conversation.
   """
 
   import Ecto.Query
   alias Athena.Repo
   alias Athena.Identity
-  alias Athena.Messaging.{Conversation, ConversationParticipant, Message, MessageMention}
+
+  alias Athena.Messaging.{
+    Conversation,
+    ConversationParticipant,
+    Conversations,
+    Message,
+    MessageMention
+  }
 
   @doc """
   Fetches a single message by id, regardless of conversation – callers are
@@ -46,14 +52,13 @@ defmodule Athena.Messaging.Messages do
   @doc """
   Posts a new message from `user` into `conversation`, provided they are a
   participant. Persists `@mention`s (from `attrs["mention_account_ids"]`),
-  bumps the conversation's `last_message_at`, marks the sender's own copy as
-  read, and broadcasts the new message to the conversation topic and an
+  bumps the conversation's `last_message_at`, and broadcasts the new message to the conversation topic and an
   inbox update to every other participant.
   """
   @spec post_message(map(), Conversation.t(), map()) ::
           {:ok, Message.t()} | {:error, Ecto.Changeset.t()} | {:error, :forbidden}
   def post_message(user, conversation, attrs) do
-    if participant?(conversation.id, user.id) do
+    if Conversations.participant?(user, conversation) do
       do_post_message(user, conversation, attrs)
     else
       {:error, :forbidden}
@@ -88,8 +93,7 @@ defmodule Athena.Messaging.Messages do
            })
            |> Repo.insert(),
          :ok <- insert_mentions(message, mention_account_ids),
-         :ok <- touch_conversation(conversation.id, message.inserted_at),
-         :ok <- touch_last_read(conversation.id, user.id, message.inserted_at) do
+         :ok <- touch_conversation(conversation.id, message.inserted_at) do
       message
     else
       {:error, changeset} -> Repo.rollback(changeset)
@@ -145,33 +149,12 @@ defmodule Athena.Messaging.Messages do
     end
   end
 
-  @doc """
-  Broadcasts an ephemeral "user is typing" event to the conversation topic.
-  Not persisted.
-  """
-  @spec broadcast_typing(map(), Conversation.t()) :: :ok
-  def broadcast_typing(user, conversation) do
-    Phoenix.PubSub.broadcast(
-      Athena.PubSub,
-      "conversation:#{conversation.id}",
-      {:typing, user.id}
-    )
-  end
-
   # -- internal --------------------------------------------------------
 
   defp maybe_before(query, nil), do: query
 
   defp maybe_before(query, %Message{inserted_at: inserted_at}) do
     where(query, [m], m.inserted_at < ^inserted_at)
-  end
-
-  defp participant?(conversation_id, account_id) do
-    Repo.exists?(
-      from(cp in ConversationParticipant,
-        where: cp.conversation_id == ^conversation_id and cp.account_id == ^account_id
-      )
-    )
   end
 
   defp own_and_not_deleted?(%Message{account_id: account_id, deleted_at: nil}, account_id),
@@ -208,15 +191,6 @@ defmodule Athena.Messaging.Messages do
   defp touch_conversation(conversation_id, inserted_at) do
     from(c in Conversation, where: c.id == ^conversation_id)
     |> Repo.update_all(set: [last_message_at: inserted_at])
-
-    :ok
-  end
-
-  defp touch_last_read(conversation_id, account_id, inserted_at) do
-    from(cp in ConversationParticipant,
-      where: cp.conversation_id == ^conversation_id and cp.account_id == ^account_id
-    )
-    |> Repo.update_all(set: [last_read_at: inserted_at])
 
     :ok
   end
