@@ -101,6 +101,50 @@ defmodule Athena.Media.AccessTest do
     assert {:error, :forbidden} = Media.download_url(stranger, key)
   end
 
+  for exam_type <- [:ticket_exam, :quiz_exam], prefix <- ["courses", "submissions"] do
+    test "#{exam_type} #{prefix} answer files inherit the parent's grading access", ctx do
+      role =
+        insert(:role,
+          permissions: ["grading.read", "courses.read"],
+          policies: %{"grading.read" => ["own_only"], "courses.read" => ["own_only"]}
+        )
+
+      instructor = insert(:account, role: role)
+      unrelated_instructor = insert(:account, role: role)
+      course = insert(:course, owner_id: instructor.id)
+      section = insert(:section, course: course)
+      exam = insert(:block, section: section, type: unquote(exam_type))
+      question = insert(:library_block, type: :file_assignment)
+
+      key =
+        case unquote(prefix) do
+          "courses" -> "courses/#{course.id}/legacy-answer.pdf"
+          "submissions" -> "submissions/#{ctx.user.id}/#{course.id}/answer.pdf"
+        end
+
+      parent =
+        insert(:submission,
+          account_id: ctx.user.id,
+          block_id: exam.id,
+          content: %{"type" => Atom.to_string(unquote(exam_type))}
+        )
+
+      insert(:submission,
+        account_id: ctx.user.id,
+        block_id: question.id,
+        parent_submission_id: parent.id,
+        content: %{"type" => "file_assignment", "file_urls" => ["/media/#{key}"]}
+      )
+
+      assert {:ok, _} = Media.download_url(ctx.user, key)
+      assert {:error, :forbidden} = Media.download_url(unrelated_instructor, key)
+      assert {:ok, _} = Media.download_url(instructor, key)
+
+      Repo.update!(Ecto.Changeset.change(parent, status: :draft))
+      assert {:error, :forbidden} = Media.download_url(instructor, key)
+    end
+  end
+
   test "pasting a private Content key into an answer does not grant access", ctx do
     key = "library/#{Ecto.UUID.generate()}/private-bank.png"
     insert(:library_block, content: %{"url" => "/media/#{key}"}, is_public: false)

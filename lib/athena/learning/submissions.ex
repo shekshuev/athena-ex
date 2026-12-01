@@ -44,7 +44,22 @@ defmodule Athena.Learning.Submissions do
 
     unambiguous_submission_reference?(key) and
       (referenced_submission?(own, key) or
-         referenced_submission?(scope_submissions(Submission, user, "grading.read"), key))
+         referenced_submission?(grading_media_query(user), key))
+  end
+
+  defp grading_media_query(user) do
+    readable_roots =
+      Submission
+      |> scope_submissions(user, "grading.read")
+      |> select([s], s.id)
+
+    # Exam answers point to library questions rather than course blocks.
+    # Authorize those attachments through the exam's scoped root submission,
+    # just as update_submission/3 authorizes grading a child answer.
+    from s in Submission,
+      where: s.status != :draft,
+      where:
+        s.id in subquery(readable_roots) or s.parent_submission_id in subquery(readable_roots)
   end
 
   # Legacy clipboard keys did not record an uploader. A second account must
