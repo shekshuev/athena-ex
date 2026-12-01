@@ -2,7 +2,7 @@
 # Pulls the athena-ex web + runner images from GHCR, packs them into
 # tarballs, ships them to a server with no outbound internet access over
 # SSH (password auth), loads them there, and restarts only the app
-# containers and ephemeral SQL services, using the checked-out Compose/config files.
+# containers and ephemeral SQL services, using the server's existing Compose file.
 # postgres/minio/minio-init are never touched – they hold production data
 # and don't need to change on an app redeploy.
 #
@@ -104,7 +104,7 @@ for variant in "${VARIANTS[@]}"; do
 done
 docker save "${SQL_IMAGES[@]}" | gzip > "${WORKDIR}/athena-sql-${TAG}.tar.gz"
 
-echo "==> Checking remote image OS and backing up deployment configuration"
+echo "==> Checking remote image OS and backing up ClickHouse configuration"
 ssh bash -s <<EOF
 set -euo pipefail
 cd ~/${REMOTE_DIR}
@@ -114,13 +114,11 @@ if ! docker compose -f docker-compose.prod.yml config --images | grep -Fxq 'ghcr
 fi
 backup_dir="deployment-backups/\$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "\$backup_dir" docker/clickhouse
-cp docker-compose.prod.yml "\$backup_dir/"
 if [ -f docker/clickhouse/execution.xml ]; then
   cp docker/clickhouse/execution.xml "\$backup_dir/"
 fi
 EOF
 
-scp "${PROJECT_DIR}/docker-compose.prod.yml" "${SSH_USER}@${SSH_HOST}:~/${REMOTE_DIR}/"
 scp "${PROJECT_DIR}/docker/clickhouse/execution.xml" "${SSH_USER}@${SSH_HOST}:~/${REMOTE_DIR}/docker/clickhouse/"
 
 echo "==> Copying tarballs to ${SSH_USER}@${SSH_HOST}:~/${REMOTE_DIR}/"
