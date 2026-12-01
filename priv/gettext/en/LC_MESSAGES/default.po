@@ -11305,3 +11305,27 @@ msgstr "Reference Solution SQL"
 
 msgid "Verification SQL must return 'OK' on success."
 msgstr "Verification SQL must return 'OK' on success."
+
+#: lib/athena_web/live/admin_live/settings.ex:40
+msgid "System setting saved."
+msgstr "System setting saved."
+
+#: lib/athena_web/live/admin_live/settings.ex:52
+msgid "You do not have permission to manage system settings."
+msgstr "You do not have permission to manage system settings."
+
+#: lib/athena_web/live/admin_live/settings.ex:66
+msgid "Default interface language"
+msgstr "Default interface language"
+
+#: lib/athena_web/live/admin_live/settings.ex:71
+msgid "Applies to users who have not selected a language."
+msgstr "Applies to users who have not selected a language."
+
+#: lib/athena_web/live/admin_live/settings.ex:80
+msgid "Default personal file quota (MiB)"
+msgstr "Default personal file quota (MiB)"
+
+#: lib/athena_web/live/admin_live/settings.ex:86
+msgid "Applies to accounts whose role has no custom file quota."
+msgstr "Applies to accounts whose role has no custom file quota."

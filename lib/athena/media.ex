@@ -5,12 +5,10 @@ defmodule Athena.Media do
 
   alias Athena.Media.Delivery
   import Ecto.Query
-  alias Athena.Repo
+  alias Athena.{Repo, SystemSettings}
   alias Athena.Audit
   alias Athena.Media.{File, FileShare, Quota}
   alias Athena.Identity.{Acl, Account, Role}
-
-  @default_quota_bytes 100 * 1024 * 1024
 
   @kb 1024
   @mb 1024 * 1024
@@ -183,6 +181,8 @@ defmodule Athena.Media do
   @spec list_role_quotas(map()) :: [%{role: Role.t(), used: integer(), limit: integer()}]
   def list_role_quotas(user) do
     if Acl.can?(user, "files.read") do
+      default_quota_bytes = SystemSettings.default_file_quota_bytes()
+
       usage_subquery =
         from f in File,
           join: a in Account,
@@ -200,7 +200,7 @@ defmodule Athena.Media do
         select: %{
           role: r,
           used: coalesce(u.used, 0),
-          limit: coalesce(q.limit_bytes, ^@default_quota_bytes)
+          limit: coalesce(q.limit_bytes, ^default_quota_bytes)
         }
       )
       |> Repo.all()
@@ -242,7 +242,7 @@ defmodule Athena.Media do
   def get_usage(owner_id, role_id) do
     limit =
       case Repo.get(Quota, role_id) do
-        nil -> @default_quota_bytes
+        nil -> SystemSettings.default_file_quota_bytes()
         %Quota{limit_bytes: bytes} -> bytes
       end
 

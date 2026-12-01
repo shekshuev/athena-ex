@@ -11634,3 +11634,27 @@ msgstr "Эталонное решение на SQL"
 
 msgid "Verification SQL must return 'OK' on success."
 msgstr "При успешной проверке этот SQL должен вернуть строку 'OK'."
+
+#: lib/athena_web/live/admin_live/settings.ex:40
+msgid "System setting saved."
+msgstr "Системная настройка сохранена."
+
+#: lib/athena_web/live/admin_live/settings.ex:52
+msgid "You do not have permission to manage system settings."
+msgstr "У вас нет прав на управление системными настройками."
+
+#: lib/athena_web/live/admin_live/settings.ex:66
+msgid "Default interface language"
+msgstr "Язык интерфейса по умолчанию"
+
+#: lib/athena_web/live/admin_live/settings.ex:71
+msgid "Applies to users who have not selected a language."
+msgstr "Применяется для пользователей, которые ещё не выбрали язык."
+
+#: lib/athena_web/live/admin_live/settings.ex:80
+msgid "Default personal file quota (MiB)"
+msgstr "Квота личных файлов по умолчанию (МиБ)"
+
+#: lib/athena_web/live/admin_live/settings.ex:86
+msgid "Applies to accounts whose role has no custom file quota."
+msgstr "Применяется к пользователям, для ролей которых не задана квота."

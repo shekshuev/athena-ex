@@ -11583,3 +11583,27 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "SQL Error"
 msgstr ""
+
+#: lib/athena_web/live/admin_live/settings.ex:40
+msgid "System setting saved."
+msgstr ""
+
+#: lib/athena_web/live/admin_live/settings.ex:52
+msgid "You do not have permission to manage system settings."
+msgstr ""
+
+#: lib/athena_web/live/admin_live/settings.ex:66
+msgid "Default interface language"
+msgstr ""
+
+#: lib/athena_web/live/admin_live/settings.ex:71
+msgid "Applies to users who have not selected a language."
+msgstr ""
+
+#: lib/athena_web/live/admin_live/settings.ex:80
+msgid "Default personal file quota (MiB)"
+msgstr ""
+
+#: lib/athena_web/live/admin_live/settings.ex:86
+msgid "Applies to accounts whose role has no custom file quota."
+msgstr ""

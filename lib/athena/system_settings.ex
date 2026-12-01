@@ -1,0 +1,53 @@
+defmodule Athena.SystemSettings do
+  @moduledoc "Installation-wide settings managed from the administration panel."
+
+  alias Athena.{Audit, Identity, Repo}
+  alias Athena.SystemSettings.Setting
+
+  @id 1
+  @default_file_quota_mib 100
+  @mib 1024 * 1024
+
+  def default_locale, do: get_settings().default_locale
+  def default_file_quota_bytes, do: get_settings().default_file_quota_mib * @mib
+
+  @doc "Returns changesets for the current effective settings."
+  def forms(user) do
+    if Identity.can?(user, "settings.read") do
+      setting = get_settings()
+
+      {:ok,
+       %{
+         default_locale: Setting.changeset(setting, :default_locale, %{}),
+         default_file_quota_mib: Setting.changeset(setting, :default_file_quota_mib, %{})
+       }}
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  @doc "Validates and saves a single setting without overwriting other settings."
+  def update(user, field, attrs) do
+    if Identity.can?(user, "settings.read") and Identity.can?(user, "settings.update") do
+      %Setting{id: @id}
+      |> Setting.changeset(field, attrs)
+      |> Repo.insert(on_conflict: {:replace, [field, :updated_at]}, conflict_target: :id)
+      |> Audit.on_ok("system_settings.updated", fn setting ->
+        [by: user.id, setting: field, value: Map.fetch!(setting, field)]
+      end)
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  defp get_settings do
+    %Setting{} = setting = Repo.get(Setting, @id) || %Setting{id: @id}
+
+    %Setting{
+      setting
+      | default_locale:
+          setting.default_locale || Application.get_env(:athena, :default_locale) || "en",
+        default_file_quota_mib: setting.default_file_quota_mib || @default_file_quota_mib
+    }
+  end
+end
