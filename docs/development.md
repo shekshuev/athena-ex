@@ -279,7 +279,13 @@ docker run --rm --privileged --pid host --cgroupns host \
 
 Repeat with `compiled`, `jvm` and `dotnet`. The release workflow runs these same real language checks before pushing images. The added toolchains compile with a 1 GiB cgroup cap and separate CPU/wall deadlines. C/C++ retain a 256 MiB compilation budget (10 CPU seconds, 12 wall seconds); runtime smoke checks use 64 MiB, with managed heaps capped at half that budget. The TypeScript check also rejects a deliberate type error. These checks require a disposable Linux host with writable cgroups.
 
-`scripts/deploy.sh` transfers all six images and recreates the web and five runner services. Copy the updated production Compose file and `docker/clickhouse/execution.xml` to the server before using it. Application PostgreSQL and storage services are not recreated by this script.
+`scripts/deploy.sh` transfers all six application images plus the SQL service images for offline hosts. It uses the server's existing production Compose file without replacing it; apply any required Compose edits explicitly on the server. It backs up and replaces only `docker/clickhouse/execution.xml` from the local checkout, starts/updates MySQL and ClickHouse and waits for their health checks, then recreates the web, five runners and runner PostgreSQL. Application PostgreSQL and storage services are not recreated by this script. `--image-os` must match the server's `IMAGE_OS`.
+
+Production Compose supplies `CLUSTER_NODES` with the six local release names. Libcluster retries these EPMD connections every five seconds, including after a runner restarts; multicast discovery remains available. Override `CLUSTER_NODES` in `.env` for a different topology. Nodes must share `RELEASE_COOKIE`, and remote seed hosts must be reachable by their Erlang node names.
+
+ClickHouse Docker logs rotate at 10 MB with three files. Its own files rotate at 5 MB with two archives, and diagnostic system log tables are disabled for the ephemeral sandbox. Existing containers need recreation to pick up Docker logging limits. Before removing an oversized container, capture `docker compose -f docker-compose.prod.yml logs --tail 200 athena_runner_clickhouse` and inspect its `LogPath` and `LogConfig` with `docker inspect`. Recreating ClickHouse clears its temporary sandbox databases; schedule the update outside active SQL executions. Do not remove application PostgreSQL or MinIO volumes.
+
+Media authorization uses escaped `LIKE` prefilters with concurrent GIN trigram indexes on block, library block and submission JSON text. Exact URL and current permission checks still run for candidates. The migration indexes existing content and can take time and disk space on a large database; web startup waits for migrations to finish. Run one migrator at a time. If a concurrent index build is interrupted, inspect `pg_index.indisvalid` and remove only the invalid new index before retrying.
 
 ### Production Setup
 

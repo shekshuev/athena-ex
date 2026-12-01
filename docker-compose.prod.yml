@@ -35,6 +35,11 @@ services:
 
   athena_runner_clickhouse:
     image: clickhouse/clickhouse-server:25.8
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     environment:
       CLICKHOUSE_USER: runner_admin
@@ -63,6 +68,7 @@ services:
     env_file:
       - .env
     environment:
+      - CLUSTER_NODES=${CLUSTER_NODES:-web@127.0.0.1,runner_db@127.0.0.1,runner_compiled@127.0.0.1,runner_script@127.0.0.1,runner_jvm@127.0.0.1,runner_dotnet@127.0.0.1}
       - RELEASE_DISTRIBUTION=name
       - RELEASE_NODE=web@127.0.0.1
       - RELEASE_COOKIE=${RELEASE_COOKIE}
@@ -80,6 +86,7 @@ services:
     env_file:
       - .env
     environment:
+      - CLUSTER_NODES=${CLUSTER_NODES:-web@127.0.0.1,runner_db@127.0.0.1,runner_compiled@127.0.0.1,runner_script@127.0.0.1,runner_jvm@127.0.0.1,runner_dotnet@127.0.0.1}
       - RELEASE_DISTRIBUTION=name
       - RELEASE_NODE=runner_db@127.0.0.1
       - RELEASE_COOKIE=${RELEASE_COOKIE}
@@ -101,6 +108,7 @@ services:
     env_file:
       - .env
     environment:
+      - CLUSTER_NODES=${CLUSTER_NODES:-web@127.0.0.1,runner_db@127.0.0.1,runner_compiled@127.0.0.1,runner_script@127.0.0.1,runner_jvm@127.0.0.1,runner_dotnet@127.0.0.1}
       - RELEASE_DISTRIBUTION=name
       - RELEASE_NODE=runner_compiled@127.0.0.1
       - RELEASE_COOKIE=${RELEASE_COOKIE}
@@ -118,6 +126,7 @@ services:
     env_file:
       - .env
     environment:
+      - CLUSTER_NODES=${CLUSTER_NODES:-web@127.0.0.1,runner_db@127.0.0.1,runner_compiled@127.0.0.1,runner_script@127.0.0.1,runner_jvm@127.0.0.1,runner_dotnet@127.0.0.1}
       - RELEASE_DISTRIBUTION=name
       - RELEASE_NODE=runner_script@127.0.0.1
       - RELEASE_COOKIE=${RELEASE_COOKIE}
@@ -135,6 +144,7 @@ services:
     env_file:
       - .env
     environment:
+      - CLUSTER_NODES=${CLUSTER_NODES:-web@127.0.0.1,runner_db@127.0.0.1,runner_compiled@127.0.0.1,runner_script@127.0.0.1,runner_jvm@127.0.0.1,runner_dotnet@127.0.0.1}
       - RELEASE_DISTRIBUTION=name
       - RELEASE_NODE=runner_dotnet@127.0.0.1
       - RELEASE_COOKIE=${RELEASE_COOKIE}
@@ -152,6 +162,7 @@ services:
     env_file:
       - .env
     environment:
+      - CLUSTER_NODES=${CLUSTER_NODES:-web@127.0.0.1,runner_db@127.0.0.1,runner_compiled@127.0.0.1,runner_script@127.0.0.1,runner_jvm@127.0.0.1,runner_dotnet@127.0.0.1}
       - RELEASE_DISTRIBUTION=name
       - RELEASE_NODE=runner_jvm@127.0.0.1
       - RELEASE_COOKIE=${RELEASE_COOKIE}

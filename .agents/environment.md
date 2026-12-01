@@ -24,6 +24,8 @@ ClickHouse sandbox table-engine permissions are configured with `allowed_table_e
 
 Production deployment uses self-contained service definitions in `docker-compose.prod.yml`. `docker-compose.sql-services.yml` is shared by development and extra-runner configurations only. Copy `docker/clickhouse/execution.xml` with its relative path when transferring production configuration.
 
+`scripts/deploy.sh` preserves the server's Compose file and uses it for deployment; never replace it automatically. Compose changes are applied explicitly by the operator. The script backs up and transfers ClickHouse configuration together with application and SQL-service images. It updates ephemeral MySQL/ClickHouse before recreating app services; persistent PostgreSQL/MinIO are excluded. Production host-network releases use `CLUSTER_NODES` seeds with periodic EPMD retries; existing Compose installations can supply seeds through their `.env` file. Bound both Docker and internal ClickHouse log rotation; diagnostic system log tables are disabled for these ephemeral sandboxes.
+
 Execution language families are `compiled` (C, C++, Go, Swift, Rust, Zig),
 `script` (Python, JavaScript, TypeScript), `jvm` (Java and Kotlin targeting
 Java 21), `dotnet` (C#), and `db`. Toolchains belong to their runner images.

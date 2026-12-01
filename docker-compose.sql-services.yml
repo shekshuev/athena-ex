@@ -28,6 +28,11 @@ services:
 
   athena_runner_clickhouse:
     image: clickhouse/clickhouse-server:25.8
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     restart: unless-stopped
     environment:
       CLICKHOUSE_USER: runner_admin

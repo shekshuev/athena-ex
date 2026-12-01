@@ -44,7 +44,22 @@ defmodule Athena.Learning.Submissions do
 
     unambiguous_submission_reference?(key) and
       (referenced_submission?(own, key) or
-         referenced_submission?(scope_submissions(Submission, user, "grading.read"), key))
+         referenced_submission?(grading_media_query(user), key))
+  end
+
+  defp grading_media_query(user) do
+    readable_roots =
+      Submission
+      |> scope_submissions(user, "grading.read")
+      |> select([s], s.id)
+
+    # Exam answers point to library questions rather than course blocks.
+    # Authorize those attachments through the exam's scoped root submission,
+    # just as update_submission/3 authorizes grading a child answer.
+    from s in Submission,
+      where: s.status != :draft,
+      where:
+        s.id in subquery(readable_roots) or s.parent_submission_id in subquery(readable_roots)
   end
 
   # Legacy clipboard keys did not record an uploader. A second account must
@@ -54,7 +69,8 @@ defmodule Athena.Learning.Submissions do
 
   defp unambiguous_submission_reference?(key) do
     from(s in Submission,
-      where: fragment("strpos(?::text, ?) > 0", s.content, ^("/media/" <> key)),
+      where:
+        fragment("?::text LIKE ? ESCAPE '!'", s.content, ^Media.reference_search_pattern(key)),
       select: {s.account_id, s.cohort_id, s.content}
     )
     |> Repo.all()
@@ -100,7 +116,7 @@ defmodule Athena.Learning.Submissions do
     |> where([s], fragment("?->>'type'", s.content) in ["quiz_exam", "ticket_exam"])
     |> where(
       [s],
-      fragment("strpos((?->'questions')::text, ?) > 0", s.content, ^("/media/" <> key))
+      fragment("?::text LIKE ? ESCAPE '!'", s.content, ^Media.reference_search_pattern(key))
     )
     |> select([s], {s.block_id, fragment("?->'questions'", s.content)})
     |> Repo.all()
@@ -151,7 +167,10 @@ defmodule Athena.Learning.Submissions do
       end
 
     query
-    |> where([s], fragment("strpos(?::text, ?) > 0", s.content, ^("/media/" <> key)))
+    |> where(
+      [s],
+      fragment("?::text LIKE ? ESCAPE '!'", s.content, ^Media.reference_search_pattern(key))
+    )
     |> select([s], s.content)
     |> Repo.all()
     |> Enum.any?(&Media.references_key?(submission_file_content(&1), key))

@@ -89,8 +89,21 @@ if server_role != "runner" do
 end
 
 if server_role in ["default", "runner"] do
+  # Production Compose uses host networking and fixed node names. Explicit
+  # seeds avoid depending on multicast delivery between local containers.
+  hosts =
+    System.get_env("CLUSTER_NODES", "")
+    |> String.split(",", trim: true)
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.map(&String.to_atom/1)
+
   config :libcluster,
     topologies: [
+      local: [
+        strategy: Cluster.Strategy.Epmd,
+        config: [hosts: hosts, timeout: 5_000]
+      ],
       example: [
         strategy: Cluster.Strategy.Gossip,
         config: [
