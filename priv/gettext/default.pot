@@ -11623,3 +11623,54 @@ msgstr ""
 #: lib/athena_web/live/messenger_live/thread_component.ex
 msgid "Participants"
 msgstr ""
+
+msgid "Maximum chat attachment size (MiB)"
+msgstr ""
+
+msgid "Too many attachments."
+msgstr ""
+
+msgid "Attachment upload failed. Try again."
+msgstr ""
+
+msgid "An attachment is unavailable. Remove it and try again."
+msgstr ""
+
+msgid "Attach files"
+msgstr ""
+
+msgid "Choose from My Files"
+msgstr ""
+
+msgid "Send message"
+msgstr ""
+
+msgid "%{size} per attachment"
+msgstr ""
+
+msgid "Manage files"
+msgstr ""
+
+msgid "Remove attachment"
+msgstr ""
+
+msgid "Attachment deleted"
+msgstr ""
+
+msgid "Chat attachments"
+msgstr ""
+
+msgid "Open message"
+msgstr ""
+
+msgid "Files you send in chats will appear here."
+msgstr ""
+
+msgid "Deleting this file frees storage and removes it from every message where it was attached."
+msgstr ""
+
+msgid "Could not delete the message."
+msgstr ""
+
+msgid "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
+msgstr ""

@@ -32,7 +32,16 @@ defmodule Athena.Media.File do
     field :mime_type, :string
     field :size, :integer
 
-    field :context, Ecto.Enum, values: [:personal, :avatar, :course_material, :submission]
+    field :context, Ecto.Enum,
+      values: [
+        :personal,
+        :avatar,
+        :course_material,
+        :submission,
+        :chat,
+        :chat_pending,
+        :chat_uploading
+      ]
 
     field :owner_id, :binary_id
     field :is_public, :boolean, default: false

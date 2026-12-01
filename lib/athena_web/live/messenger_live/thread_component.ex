@@ -38,13 +38,11 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
   end
 
   def handle_event("delete_message", %{"id" => id}, socket) do
-    case fetch_message(socket, id) do
-      {:ok, message} ->
-        Messaging.delete_message(socket.assigns.current_user, message)
-        {:noreply, socket}
-
-      :error ->
-        {:noreply, socket}
+    with {:ok, message} <- fetch_message(socket, id),
+         {:ok, _deleted} <- Messaging.delete_message(socket.assigns.current_user, message) do
+      {:noreply, socket}
+    else
+      _ -> {:noreply, put_flash(socket, :error, gettext("Could not delete the message."))}
     end
   end
 

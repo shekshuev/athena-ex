@@ -5,14 +5,14 @@ defmodule Athena.Messaging.Messages do
   """
 
   import Ecto.Query
-  alias Athena.Repo
-  alias Athena.Identity
+  alias Athena.{Identity, Media, Repo}
 
   alias Athena.Messaging.{
     Conversation,
     ConversationParticipant,
     Conversations,
     Message,
+    MessageAttachment,
     MessageMention
   }
 
@@ -38,16 +38,38 @@ defmodule Athena.Messaging.Messages do
     limit = Keyword.get(opts, :limit, 50)
     before_message = Keyword.get(opts, :before)
 
-    Message
-    |> where([m], m.conversation_id == ^conversation.id)
+    conversation_messages(conversation)
     |> maybe_before(before_message)
     |> order_by([m], desc: m.inserted_at)
     |> limit(^limit)
-    |> preload(:mentions)
+    |> preload([:mentions, :attachments])
     |> Repo.all()
     |> Enum.reverse()
-    |> enrich_senders()
+    |> enrich_messages()
   end
+
+  @doc "Loads a page ending at the selected message, when it belongs to the conversation."
+  def list_messages_through(conversation, id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %Message{} = target <- Repo.get_by(Message, id: id, conversation_id: conversation.id) do
+      messages =
+        conversation_messages(conversation)
+        |> where([m], m.inserted_at <= ^target.inserted_at)
+        |> order_by([m], desc: m.inserted_at, desc: m.id)
+        |> limit(50)
+        |> preload([:mentions, :attachments])
+        |> Repo.all()
+        |> Enum.reverse()
+        |> enrich_messages()
+
+      {:ok, messages}
+    else
+      _ -> :error
+    end
+  end
+
+  defp conversation_messages(conversation),
+    do: from(m in Message, where: m.conversation_id == ^conversation.id)
 
   @doc """
   Posts a new message from `user` into `conversation`, provided they are a
@@ -56,7 +78,7 @@ defmodule Athena.Messaging.Messages do
   inbox update to every other participant.
   """
   @spec post_message(map(), Conversation.t(), map()) ::
-          {:ok, Message.t()} | {:error, Ecto.Changeset.t()} | {:error, :forbidden}
+          {:ok, Message.t()} | {:error, Ecto.Changeset.t() | :forbidden | :invalid_attachment}
   def post_message(user, conversation, attrs) do
     if Conversations.participant?(user, conversation) do
       do_post_message(user, conversation, attrs)
@@ -70,34 +92,132 @@ defmodule Athena.Messaging.Messages do
 
     result =
       Repo.transaction(fn ->
-        insert_message_tx(user, conversation, attrs, mention_account_ids)
+        case Media.attach_chat_files(user, Map.get(attrs, "file_ids", [])) do
+          {:ok, files} -> insert_message_tx(user, conversation, attrs, mention_account_ids, files)
+          {:error, reason} -> Repo.rollback(reason)
+        end
       end)
 
     case result do
       {:ok, message} ->
+        message = enrich_message(message)
         broadcast_and_notify(conversation, message, user)
-        {:ok, enrich_message(message)}
+        {:ok, message}
 
       {:error, changeset} ->
         {:error, changeset}
     end
   end
 
-  defp insert_message_tx(user, conversation, attrs, mention_account_ids) do
+  defp insert_message_tx(user, conversation, attrs, mention_account_ids, files) do
+    kind = if files == [], do: :text, else: :attachment
+
     with {:ok, message} <-
            %Message{}
-           |> Message.changeset(%{
-             conversation_id: conversation.id,
-             account_id: user.id,
-             body: Map.get(attrs, "body", "")
-           })
+           |> Message.changeset(
+             %{
+               conversation_id: conversation.id,
+               account_id: user.id,
+               body: Map.get(attrs, "body", "") || ""
+             },
+             kind
+           )
            |> Repo.insert(),
          :ok <- insert_mentions(message, mention_account_ids),
          :ok <- touch_conversation(conversation.id, message.inserted_at) do
+      insert_attachments(message, files)
       message
     else
       {:error, changeset} -> Repo.rollback(changeset)
     end
+  end
+
+  defp insert_attachments(_message, []), do: :ok
+
+  defp insert_attachments(message, files) do
+    rows =
+      Enum.with_index(files, fn file, position ->
+        %{
+          id: Ecto.UUID.generate(),
+          message_id: message.id,
+          file_id: file.id,
+          name: file.original_name,
+          size: file.size,
+          position: position
+        }
+      end)
+
+    Repo.insert_all(MessageAttachment, rows)
+  end
+
+  @doc "Checks whether the viewer participates in a conversation with a live attachment."
+  def can_download_attachment?(user, file_id) do
+    Repo.exists?(
+      from a in MessageAttachment,
+        join: m in assoc(a, :message),
+        join: cp in ConversationParticipant,
+        on: cp.conversation_id == m.conversation_id and cp.account_id == ^user.id,
+        where: a.file_id == ^file_id and is_nil(m.deleted_at)
+    )
+  end
+
+  @doc "Finds the latest reachable message for each file in the viewer's library."
+  def attachment_sources(_user, []), do: %{}
+
+  def attachment_sources(user, file_ids) do
+    from(a in MessageAttachment,
+      join: m in assoc(a, :message),
+      join: cp in ConversationParticipant,
+      on: cp.conversation_id == m.conversation_id and cp.account_id == ^user.id,
+      where: a.file_id in ^file_ids and m.account_id == ^user.id and is_nil(m.deleted_at),
+      distinct: a.file_id,
+      order_by: [asc: a.file_id, desc: m.inserted_at, desc: m.id],
+      select: {a.file_id, %{conversation_id: m.conversation_id, message_id: m.id}}
+    )
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  @doc "Refreshes open threads when an owner deletes a file referenced by messages."
+  def notify_attachment_deleted(file_id) do
+    from(a in MessageAttachment,
+      join: m in assoc(a, :message),
+      where: a.file_id == ^file_id and is_nil(m.deleted_at),
+      distinct: true,
+      select: m.conversation_id
+    )
+    |> Repo.all()
+    |> Enum.each(fn id ->
+      Phoenix.PubSub.broadcast(
+        Athena.PubSub,
+        "conversation:#{id}",
+        {:chat_attachment_deleted, id, file_id}
+      )
+    end)
+  end
+
+  @doc "Returns a subquery of files still referenced by live messages."
+  def live_attachment_file_ids do
+    from(a in MessageAttachment,
+      join: m in assoc(a, :message),
+      where: is_nil(m.deleted_at),
+      select: a.file_id
+    )
+  end
+
+  def file_attached?(file_id) do
+    live_attachment_file_ids()
+    |> where([a], a.file_id == ^file_id)
+    |> Repo.exists?()
+  end
+
+  @doc "Returns a subquery of files sent by the viewer for Media's paginated file list."
+  def sent_attachment_file_ids(user) do
+    from(a in MessageAttachment,
+      join: m in assoc(a, :message),
+      where: m.account_id == ^user.id and is_nil(m.deleted_at),
+      select: a.file_id
+    )
   end
 
   @doc """
@@ -113,8 +233,9 @@ defmodule Athena.Messaging.Messages do
       |> Repo.update()
       |> case do
         {:ok, updated} ->
+          updated = enrich_message(updated)
           broadcast(updated, :message_updated)
-          {:ok, enrich_message(updated)}
+          {:ok, updated}
 
         error ->
           error
@@ -125,29 +246,44 @@ defmodule Athena.Messaging.Messages do
   end
 
   @doc """
-  Soft-deletes `message` (blanking its body), provided `user` is its
-  author. Broadcasts the update to the conversation topic.
+  Soft-deletes the author's message and releases any chat files no longer referenced.
+  Storage deletion is queued in the same transaction.
   """
-  @spec delete_message(map(), Message.t()) :: {:ok, Message.t()} | {:error, :forbidden}
+  @spec delete_message(map(), Message.t()) :: {:ok, Message.t()} | {:error, term()}
   def delete_message(user, %Message{} = message) do
     if own_and_not_deleted?(message, user.id) do
-      now = DateTime.utc_now()
-
-      message
-      |> Ecto.Changeset.change(deleted_at: now, body: "")
-      |> Repo.update()
-      |> case do
-        {:ok, updated} ->
-          broadcast(updated, :message_updated)
-          {:ok, enrich_message(updated)}
-
-        error ->
-          error
-      end
+      Repo.transaction(fn -> delete_message_with_files(message) end)
+      |> announce_message_deleted()
     else
       {:error, :forbidden}
     end
   end
+
+  defp delete_message_with_files(message) do
+    file_ids =
+      from(a in MessageAttachment, where: a.message_id == ^message.id, select: a.file_id)
+      |> Repo.all()
+
+    with {:ok, deleted} <-
+           message
+           |> Ecto.Changeset.change(deleted_at: DateTime.utc_now(), body: "")
+           |> Repo.update(),
+         {:ok, files} <- Media.retire_unused_chat_files(message.account_id, file_ids) do
+      {deleted, files, file_ids}
+    else
+      {:error, reason} -> Repo.rollback(reason)
+    end
+  end
+
+  defp announce_message_deleted({:ok, {message, files, file_ids}}) do
+    message = enrich_message(message)
+    broadcast(message, :message_updated)
+    Enum.each(files, &Media.announce_file_deleted/1)
+    if file_ids != [], do: Media.notify_chat_files_changed(message.account_id)
+    {:ok, message}
+  end
+
+  defp announce_message_deleted(error), do: error
 
   # -- internal --------------------------------------------------------
 
@@ -208,7 +344,7 @@ defmodule Athena.Messaging.Messages do
     notification = %{
       conversation_id: conversation.id,
       title: notification_title(conversation, sender),
-      preview: String.slice(message.body || "", 0, 120),
+      preview: notification_preview(message),
       url: "/messenger/#{conversation.id}"
     }
 
@@ -227,6 +363,9 @@ defmodule Athena.Messaging.Messages do
     end)
   end
 
+  defp notification_preview(%{body: "", attachments: [attachment | _]}), do: attachment.name
+  defp notification_preview(message), do: String.slice(message.body || "", 0, 120)
+
   defp notification_title(%{kind: :direct}, sender), do: Identity.display_name(sender)
 
   defp notification_title(%{kind: :cohort, cohort: %{name: name}}, sender),
@@ -238,24 +377,33 @@ defmodule Athena.Messaging.Messages do
     Phoenix.PubSub.broadcast(
       Athena.PubSub,
       "conversation:#{message.conversation_id}",
-      {event, enrich_message(message)}
+      {event, message}
     )
   end
 
-  defp enrich_senders([]), do: []
+  defp enrich_messages([]), do: []
 
-  defp enrich_senders(messages) do
+  defp enrich_messages(messages) do
     account_ids = messages |> Enum.map(& &1.account_id) |> Enum.uniq()
     accounts_map = Identity.get_accounts_map(account_ids)
 
+    files =
+      messages
+      |> Enum.flat_map(&Enum.map(&1.attachments, fn attachment -> attachment.file_id end))
+      |> Enum.uniq()
+      |> Media.chat_files_by_id()
+
     Enum.map(messages, fn message ->
-      %{message | account: Map.get(accounts_map, message.account_id)}
+      attachments =
+        Enum.map(message.attachments, &%{&1 | file: Map.get(files, &1.file_id)})
+
+      %{message | account: Map.get(accounts_map, message.account_id), attachments: attachments}
     end)
   end
 
   defp enrich_message(message) do
-    message = Repo.preload(message, :mentions, force: true)
-    [enriched] = enrich_senders([message])
+    message = Repo.preload(message, [:mentions, :attachments], force: true)
+    [enriched] = enrich_messages([message])
     enriched
   end
 end

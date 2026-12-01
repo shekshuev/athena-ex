@@ -6,10 +6,12 @@ defmodule Athena.SystemSettings do
 
   @id 1
   @default_file_quota_mib 100
+  @default_chat_attachment_limit_mib 20
   @mib 1024 * 1024
 
   def default_locale, do: get_settings().default_locale
   def default_file_quota_bytes, do: get_settings().default_file_quota_mib * @mib
+  def chat_attachment_limit_bytes, do: get_settings().chat_attachment_limit_mib * @mib
 
   @doc "Returns changesets for the current effective settings."
   def forms(user) do
@@ -19,7 +21,8 @@ defmodule Athena.SystemSettings do
       {:ok,
        %{
          default_locale: Setting.changeset(setting, :default_locale, %{}),
-         default_file_quota_mib: Setting.changeset(setting, :default_file_quota_mib, %{})
+         default_file_quota_mib: Setting.changeset(setting, :default_file_quota_mib, %{}),
+         chat_attachment_limit_mib: Setting.changeset(setting, :chat_attachment_limit_mib, %{})
        }}
     else
       {:error, :forbidden}
@@ -47,7 +50,9 @@ defmodule Athena.SystemSettings do
       setting
       | default_locale:
           setting.default_locale || Application.get_env(:athena, :default_locale) || "en",
-        default_file_quota_mib: setting.default_file_quota_mib || @default_file_quota_mib
+        default_file_quota_mib: setting.default_file_quota_mib || @default_file_quota_mib,
+        chat_attachment_limit_mib:
+          setting.chat_attachment_limit_mib || @default_chat_attachment_limit_mib
     }
   end
 end

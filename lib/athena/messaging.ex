@@ -23,6 +23,14 @@ defmodule Athena.Messaging do
   defdelegate add_cohort_participant(cohort_id, account_id), to: Conversations
   defdelegate remove_cohort_participant(cohort_id, account_id), to: Conversations
 
+  defdelegate can_download_attachment?(user, file_id), to: Messages
+  defdelegate sent_attachment_file_ids(user), to: Messages
+  defdelegate attachment_sources(user, file_ids), to: Messages
+  defdelegate notify_attachment_deleted(file_id), to: Messages
+  defdelegate live_attachment_file_ids(), to: Messages
+  defdelegate file_attached?(file_id), to: Messages
+  defdelegate list_messages_through(conversation, id), to: Messages
+
   defdelegate get_message(id), to: Messages
   defdelegate list_messages(conversation, opts \\ []), to: Messages
   defdelegate post_message(user, conversation, attrs), to: Messages

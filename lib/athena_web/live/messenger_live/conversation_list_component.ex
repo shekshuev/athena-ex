@@ -151,6 +151,9 @@ defmodule AthenaWeb.MessengerLive.ConversationListComponent do
        when not is_nil(deleted_at),
        do: gettext("Message deleted")
 
+  defp preview_text(%{last_message: %{kind: :attachment, body: ""}}, _subtitle),
+    do: gettext("Attachment")
+
   defp preview_text(%{last_message: message}, _subtitle) do
     sender_prefix =
       if message.account, do: Identity.display_name(message.account) <> ": ", else: ""

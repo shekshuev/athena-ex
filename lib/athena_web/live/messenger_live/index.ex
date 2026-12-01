@@ -52,7 +52,7 @@ defmodule AthenaWeb.MessengerLive.Index do
     |> assign(:page_title, gettext("New Message"))
   end
 
-  defp apply_action(socket, :show, %{"conversation_id" => id}) do
+  defp apply_action(socket, :show, %{"conversation_id" => id} = params) do
     user = socket.assigns.current_user
 
     case Messaging.get_conversation(user, id) do
@@ -64,7 +64,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           |> assign(:conversation, conversation)
 
         last_read_at = Messaging.get_last_read_at(user, conversation)
-        messages = Messaging.list_messages(conversation)
+        {messages, message_target} = messages_for_view(conversation, params["message"])
         read_by_all_at = Messaging.read_by_all_at(user, conversation)
         items = Enum.map(messages, &message_item(&1, user.id, read_by_all_at))
         items = divider_items(items, last_read_at, user.id)
@@ -74,8 +74,14 @@ defmodule AthenaWeb.MessengerLive.Index do
         |> assign(:read_by_all_at, read_by_all_at)
         |> assign(:sent_items, Map.new(Enum.filter(items, & &1.own?), &{&1.id, &1}))
         |> assign(
+          :attachment_messages,
+          Map.new(Enum.filter(messages, &(&1.attachments != [])), &{&1.id, &1})
+        )
+        |> assign(:deleted_attachment_file_ids, deleted_attachment_file_ids(messages))
+        |> assign(
           :scroll_target,
-          if(Enum.any?(items, &(&1.id == "read-divider")), do: "read-divider", else: "bottom")
+          message_target ||
+            if(Enum.any?(items, &(&1.id == "read-divider")), do: "read-divider", else: "bottom")
         )
         |> assign(:page_title, conversation_title(conversation))
         |> stream(:messages, items, reset: true)
@@ -84,6 +90,22 @@ defmodule AthenaWeb.MessengerLive.Index do
         socket
         |> put_flash(:error, gettext("Conversation not found."))
         |> push_navigate(to: ~p"/messenger")
+    end
+  end
+
+  defp messages_for_view(conversation, nil), do: {Messaging.list_messages(conversation), nil}
+
+  defp messages_for_view(conversation, message_id) do
+    messages = Messaging.list_messages(conversation)
+    target = "msg-view-#{message_id}"
+
+    if Enum.any?(messages, &(&1.id == message_id)) do
+      {messages, target}
+    else
+      case Messaging.list_messages_through(conversation, message_id) do
+        {:ok, history} -> {history, target}
+        :error -> {messages, nil}
+      end
     end
   end
 
@@ -146,6 +168,14 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   def handle_info({:message_updated, message}, socket) do
     {:noreply, maybe_update_message(socket, message)}
+  end
+
+  def handle_info({:chat_attachment_deleted, conversation_id, file_id}, socket) do
+    if current_conversation?(socket, conversation_id) do
+      {:noreply, remove_attachment_links(socket, file_id)}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_info({ComposerComponent, :typing, id, typing?}, socket) do
@@ -281,13 +311,51 @@ defmodule AthenaWeb.MessengerLive.Index do
     end
   end
 
+  defp deleted_attachment_file_ids(messages) do
+    for message <- messages,
+        %{file: nil, file_id: file_id} <- message.attachments,
+        into: MapSet.new(),
+        do: file_id
+  end
+
   defp put_message(socket, message) do
+    message = hide_deleted_attachment_files(message, socket.assigns.deleted_attachment_file_ids)
     item = message_item(message, socket.assigns.current_user.id, socket.assigns.read_by_all_at)
 
     socket =
       if item.own?, do: update(socket, :sent_items, &Map.put(&1, item.id, item)), else: socket
 
+    socket =
+      if message.attachments != [] do
+        update(socket, :attachment_messages, &Map.put(&1, message.id, message))
+      else
+        socket
+      end
+
     stream_insert(socket, :messages, item)
+  end
+
+  # PubSub messages from different processes can arrive out of order.
+  defp hide_deleted_attachment_files(message, deleted_file_ids) do
+    attachments =
+      Enum.map(message.attachments, fn attachment ->
+        if MapSet.member?(deleted_file_ids, attachment.file_id) do
+          %{attachment | file: nil}
+        else
+          attachment
+        end
+      end)
+
+    %{message | attachments: attachments}
+  end
+
+  defp remove_attachment_links(socket, file_id) do
+    socket = update(socket, :deleted_attachment_file_ids, &MapSet.put(&1, file_id))
+
+    socket.assigns.attachment_messages
+    |> Map.values()
+    |> Enum.filter(&Enum.any?(&1.attachments, fn attachment -> attachment.file_id == file_id end))
+    |> Enum.reduce(socket, fn message, acc -> put_message(acc, message) end)
   end
 
   defp refresh_receipts(socket) do

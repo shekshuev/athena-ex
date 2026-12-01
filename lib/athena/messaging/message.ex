@@ -1,13 +1,8 @@
 defmodule Athena.Messaging.Message do
-  @moduledoc """
-  A single text message in a conversation.
-
-  `kind` is a discriminator reserved for future non-text message types
-  (attachments, shared LMS objects); only `:text` is supported for now.
-  """
+  @moduledoc "A conversation message with text, attachments, or both."
   use Ecto.Schema
   import Ecto.Changeset
-  alias Athena.Messaging.{Conversation, MessageMention}
+  alias Athena.Messaging.{Conversation, MessageAttachment, MessageMention}
 
   @type t :: %__MODULE__{}
 
@@ -19,12 +14,13 @@ defmodule Athena.Messaging.Message do
   schema "messages" do
     belongs_to :conversation, Conversation
     field :account_id, :binary_id
-    field :kind, Ecto.Enum, values: [:text], default: :text
+    field :kind, Ecto.Enum, values: [:text, :attachment], default: :text
     field :body, :string
     field :edited_at, :utc_datetime_usec
     field :deleted_at, :utc_datetime_usec
 
     has_many :mentions, MessageMention
+    has_many :attachments, MessageAttachment, preload_order: [asc: :position]
 
     field :account, :any, virtual: true
 
@@ -38,25 +34,30 @@ defmodule Athena.Messaging.Message do
   @doc """
   Builds a changeset for a new message.
   """
-  @spec changeset(t(), map()) :: Ecto.Changeset.t()
-  def changeset(message, attrs) do
+  @spec changeset(t(), map(), :text | :attachment) :: Ecto.Changeset.t()
+  def changeset(message, attrs, kind \\ :text) do
     message
-    |> cast(attrs, [:conversation_id, :account_id, :body])
-    |> validate_required([:conversation_id, :account_id, :body])
-    |> update_change(:body, &String.trim/1)
-    |> validate_length(:body, min: 1, max: @max_length)
+    |> cast(attrs, [:conversation_id, :account_id, :body], empty_values: [])
+    |> put_change(:kind, kind)
+    |> validate_required([:conversation_id, :account_id])
+    |> validate_body(kind)
   end
 
-  @doc """
-  Builds a changeset for editing an existing message's body.
-  """
+  @doc "Builds a changeset for editing an existing message's text."
   @spec edit_changeset(t(), map()) :: Ecto.Changeset.t()
   def edit_changeset(message, attrs) do
     message
-    |> cast(attrs, [:body])
-    |> validate_required([:body])
-    |> update_change(:body, &String.trim/1)
-    |> validate_length(:body, min: 1, max: @max_length)
+    |> cast(attrs, [:body], empty_values: [])
+    |> validate_body(message.kind)
     |> put_change(:edited_at, DateTime.utc_now())
+  end
+
+  defp validate_body(changeset, kind) do
+    changeset =
+      changeset
+      |> update_change(:body, &String.trim(&1 || ""))
+      |> validate_length(:body, max: @max_length)
+
+    if kind == :text, do: validate_required(changeset, [:body]), else: changeset
   end
 end

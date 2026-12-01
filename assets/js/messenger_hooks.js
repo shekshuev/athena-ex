@@ -32,11 +32,24 @@ MessengerHooks.ComposerKeydown = {
       }
     };
 
+    this.handlePaste = (event) => {
+      const files = event.clipboardData?.files;
+      if (!files?.length) return;
+
+      event.preventDefault();
+      this.uploadTo(this.el.form, "chat_files", files);
+    };
+
     this.el.addEventListener("keydown", this.handleKeydown);
+    this.el.addEventListener("paste", this.handlePaste);
+    this.refreshQuota = () => this.pushEventTo(this.el.form, "refresh_attachment_quota", {});
+    window.addEventListener("focus", this.refreshQuota);
   },
 
   destroyed() {
     this.el.removeEventListener("keydown", this.handleKeydown);
+    this.el.removeEventListener("paste", this.handlePaste);
+    window.removeEventListener("focus", this.refreshQuota);
   },
 };
 
@@ -125,9 +138,9 @@ MessengerHooks.MessageViewport = {
   },
 
   scrollThread(to) {
-    const divider = to === "read-divider" && this.el.querySelector("#read-divider");
-    if (divider) {
-      this.el.scrollTop += divider.getBoundingClientRect().top -
+    const target = to && to !== "bottom" && document.getElementById(to);
+    if (target && this.el.contains(target)) {
+      this.el.scrollTop += target.getBoundingClientRect().top -
         this.el.getBoundingClientRect().top - this.el.clientHeight / 2;
     } else {
       this.el.scrollTop = this.el.scrollHeight;

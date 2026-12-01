@@ -1,13 +1,34 @@
 defmodule Athena.Workers.MediaCleanupTest do
   use Athena.DataCase, async: true
 
-  alias Athena.Workers.MediaCleanup
+  alias Athena.Messaging
+  alias Athena.Workers.{DeleteMediaObject, MediaCleanup}
   alias Athena.Media.File
   import Athena.Factory
 
   defp old, do: DateTime.add(DateTime.utc_now(:second), -2, :day)
 
   describe "perform/1" do
+    test "queues forgotten chat uploads with no live references and keeps active ones" do
+      sender = insert(:account)
+      receiver = insert(:account)
+      {:ok, conversation} = Messaging.find_or_create_direct_conversation(sender, receiver.id)
+      active = insert(:media_file, owner_id: sender.id, context: :chat, inserted_at: old())
+      orphan = insert(:media_file, owner_id: sender.id, context: :chat, inserted_at: old())
+
+      assert {:ok, _} =
+               Messaging.post_message(sender, conversation, %{
+                 "body" => "",
+                 "file_ids" => [active.id]
+               })
+
+      assert :ok = MediaCleanup.perform(%Oban.Job{})
+      assert Repo.get(File, active.id)
+      refute Repo.get(File, orphan.id)
+      assert_enqueued(worker: DeleteMediaObject, args: %{bucket: orphan.bucket, key: orphan.key})
+      refute_enqueued(worker: DeleteMediaObject, args: %{bucket: active.bucket, key: active.key})
+    end
+
     @tag :external
     test "keeps unreferenced files uploaded within the last day" do
       fresh = insert(:media_file, key: "courses/123/just_uploaded.jpg", context: :course_material)

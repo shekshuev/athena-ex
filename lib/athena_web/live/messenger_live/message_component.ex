@@ -7,7 +7,7 @@ defmodule AthenaWeb.MessengerLive.MessageComponent do
   use AthenaWeb, :html
   alias Phoenix.LiveView.JS
 
-  alias Athena.Identity
+  alias Athena.{Identity, Media}
 
   attr :message, :map, required: true
   attr :own, :boolean, required: true
@@ -84,9 +84,37 @@ defmodule AthenaWeb.MessengerLive.MessageComponent do
         <p :if={@message.deleted_at} class="italic opacity-60 text-sm">
           {gettext("This message was deleted")}
         </p>
-        <p :if={!@message.deleted_at} class="whitespace-pre-wrap wrap-anywhere text-sm">
+        <p
+          :if={!@message.deleted_at && @message.body != ""}
+          class="whitespace-pre-wrap wrap-anywhere text-sm"
+        >
           {highlighted_body(@message)}
         </p>
+        <div :if={!@message.deleted_at && @message.attachments != []} class="my-1 space-y-1">
+          <div
+            :for={attachment <- @message.attachments}
+            id={"message-attachment-#{attachment.id}"}
+            class={attachment.file && "rounded-md border border-current/20"}
+          >
+            <.link
+              :if={attachment.file}
+              href={~p"/media/#{String.split(attachment.file.key, "/")}"}
+              target="_blank"
+              rel="noopener"
+              class="flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-current/5"
+            >
+              <.file_type_icon mime_type={attachment.file.mime_type} class="size-5 shrink-0" />
+              <span class="min-w-0 flex-1">
+                <span class="block break-all text-sm font-medium">{attachment.name}</span>
+                <span class="block text-xs opacity-70">{Media.format_bytes(attachment.size)}</span>
+              </span>
+              <.icon name="hero-arrow-down-tray" class="size-4 shrink-0" />
+            </.link>
+            <p :if={!attachment.file} class="text-sm italic opacity-70">
+              {gettext("Attachment deleted")}
+            </p>
+          </div>
+        </div>
       </div>
 
       <div class="chat-footer flex items-center gap-2 text-[11px] text-base-content/60">
@@ -129,7 +157,7 @@ defmodule AthenaWeb.MessengerLive.MessageComponent do
             phx-click="delete_message"
             phx-value-id={@message.id}
             phx-target={@myself}
-            data-confirm={gettext("Delete this message?")}
+            data-confirm={delete_confirmation(@message)}
           >
             {gettext("Delete")}
           </button>
@@ -137,6 +165,14 @@ defmodule AthenaWeb.MessengerLive.MessageComponent do
       </div>
     </div>
     """
+  end
+
+  defp delete_confirmation(%{attachments: []}), do: gettext("Delete this message?")
+
+  defp delete_confirmation(_message) do
+    gettext(
+      "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
+    )
   end
 
   defp save_edit(id, myself) do
