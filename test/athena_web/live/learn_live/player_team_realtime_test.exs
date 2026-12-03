@@ -175,15 +175,25 @@ defmodule AthenaWeb.LearnLive.PlayerTeamRealtimeTest do
       |> form("#quiz-form-#{block.id}", %{"answer" => "first attempt"})
       |> render_submit()
 
-      assert render(bob_lv) =~ "first attempt"
+      assert has_element?(bob_lv, ~s(#exact-answer-#{block.id}[value="first attempt"]))
+
+      # Attempts use second-precision timestamps and UUIDs to break ties.
+      # Give the first attempt an explicitly earlier time so this realtime
+      # test does not depend on which UUID sorts last within the same second.
+      first_submission = Athena.Repo.one!(Athena.Learning.Submission)
+
+      first_submission
+      |> Ecto.Changeset.change(
+        inserted_at: DateTime.add(first_submission.inserted_at, -1, :second)
+      )
+      |> Athena.Repo.update!()
 
       alice_lv
       |> form("#quiz-form-#{block.id}", %{"answer" => "forty two"})
       |> render_submit()
 
-      bob_html = render(bob_lv)
-      assert bob_html =~ "forty two"
-      refute bob_html =~ "first attempt"
+      assert has_element?(bob_lv, ~s(#exact-answer-#{block.id}[value="forty two"]))
+      refute has_element?(bob_lv, ~s(#exact-answer-#{block.id}[value="first attempt"]))
     end
 
     test "Alice's live typing (draft) reaches Bob without a submit", ctx do
