@@ -11743,3 +11743,19 @@ msgstr "Определяет, кто может отправлять личны�
 
 msgid "Direct messaging is restricted by the administrator."
 msgstr "Администратор ограничил отправку личных сообщений."
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Earlier messages"
+msgstr "Предыдущие сообщения"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Later messages"
+msgstr "Следующие сообщения"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Latest messages"
+msgstr "К последним сообщениям"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "New messages: %{count}"
+msgstr "Новых сообщений: %{count}"

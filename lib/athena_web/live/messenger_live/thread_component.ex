@@ -16,7 +16,6 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
     {:ok,
      socket
      |> assign(assigns)
-     |> assign_new(:has_more, fn -> true end)
      |> assign_new(:participants, fn -> nil end)}
   end
 
@@ -59,10 +58,6 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
     {:noreply, assign(socket, :participants, nil)}
   end
 
-  def handle_event("load_more", _params, socket) do
-    {:noreply, socket}
-  end
-
   defp fetch_message(socket, message_id) do
     with {:ok, message} <- Messaging.get_message(message_id),
          true <- message.conversation_id == socket.assigns.conversation.id do
@@ -75,7 +70,15 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
   @impl true
   def render(assigns) do
     ~H"""
-    <div class="flex min-h-0 flex-col h-full" id={@id}>
+    <div
+      class="flex min-h-0 flex-col h-full"
+      id={@id}
+      phx-hook="MessageViewport"
+      data-conversation-id={@conversation.id}
+      data-scroll-target={@scroll_target}
+      data-has-newer={to_string(@has_newer?)}
+      data-window-version={@window_revision}
+    >
       <div class="h-16 flex items-center gap-3 px-4 border-b border-base-300 shrink-0">
         <.button navigate={~p"/messenger"} variant="ghost" size="sm" class="btn-square sm:hidden">
           <.icon name="hero-arrow-left" class="size-5" />
@@ -166,33 +169,83 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
       </.modal>
 
       <div
-        class={[
-          "min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-2",
-          !@sending_allowed? && "[&_[data-edit-message]]:hidden"
-        ]}
-        id={"messages-#{@conversation.id}"}
-        phx-update="stream"
-        phx-hook="MessageViewport"
-        data-conversation-id={@conversation.id}
-        data-scroll-target={@scroll_target}
+        id={"message-viewport-#{@conversation.id}"}
+        class="min-h-0 flex-1 overflow-y-auto"
+        data-message-viewport
+        style="overflow-anchor: none;"
       >
-        <div :for={{dom_id, item} <- @messages} id={dom_id} class="py-0.5">
-          <div :if={divider?(item)} id="read-divider" class="flex items-center gap-2 my-2">
-            <div class="flex-1 h-px bg-error/30"></div>
-            <span class="text-[11px] font-bold uppercase tracking-wide text-error shrink-0">
-              {gettext("New messages")}
-            </span>
-            <div class="flex-1 h-px bg-error/30"></div>
-          </div>
+        <button
+          :if={@has_older?}
+          id="load-older-messages"
+          type="button"
+          class="btn btn-ghost btn-sm shrink-0"
+          phx-click="load_history"
+          phx-value-conversation_id={@conversation.id}
+          phx-value-direction="older"
+          phx-disable-with={gettext("Loading...")}
+        >
+          {gettext("Earlier messages")}
+        </button>
 
-          <.message_bubble
-            :if={!divider?(item)}
-            message={item.message}
-            own={item.own?}
-            read={item.read?}
-            myself={@myself}
-          />
+        <div
+          class={[
+            "px-4 py-3 space-y-2",
+            !@sending_allowed? && "[&_[data-edit-message]]:hidden"
+          ]}
+          id={"messages-#{@conversation.id}"}
+          phx-update="stream"
+        >
+          <div :for={{dom_id, item} <- @messages} id={dom_id} data-message-id={item.id} class="py-0.5">
+            <div :if={divider?(item)} id="read-divider" class="flex items-center gap-2 my-2">
+              <div class="flex-1 h-px bg-error/30"></div>
+              <span class="text-[11px] font-bold uppercase tracking-wide text-error shrink-0">
+                {gettext("New messages")}
+              </span>
+              <div class="flex-1 h-px bg-error/30"></div>
+            </div>
+
+            <.message_bubble
+              :if={!divider?(item)}
+              message={item.message}
+              own={item.own?}
+              read={item.read?}
+              myself={@myself}
+            />
+          </div>
         </div>
+
+        <button
+          :if={@has_newer?}
+          id="load-newer-messages"
+          type="button"
+          class="btn btn-ghost btn-sm shrink-0"
+          phx-click="load_history"
+          phx-value-conversation_id={@conversation.id}
+          phx-value-direction="newer"
+          phx-disable-with={gettext("Loading...")}
+        >
+          {gettext("Later messages")}
+        </button>
+      </div>
+
+      <div
+        id={"thread-jump-#{@conversation.id}"}
+        phx-update="ignore"
+        class="shrink-0 text-center"
+        data-new-messages-label={gettext("New messages: %{count}", count: "__COUNT__")}
+        data-latest-label={gettext("Latest messages")}
+      >
+        <button
+          type="button"
+          hidden
+          data-jump-latest
+          class="btn btn-primary btn-sm my-1"
+          phx-click="jump_latest"
+          phx-value-conversation_id={@conversation.id}
+          aria-live="polite"
+        >
+          {gettext("Latest messages")}
+        </button>
       </div>
 
       <div class="border-t border-base-300 p-3 shrink-0">

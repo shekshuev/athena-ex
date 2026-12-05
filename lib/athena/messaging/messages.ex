@@ -36,35 +36,91 @@ defmodule Athena.Messaging.Messages do
   @spec list_messages(Conversation.t(), keyword()) :: [Message.t()]
   def list_messages(conversation, opts \\ []) do
     limit = Keyword.get(opts, :limit, 50)
-    before_message = Keyword.get(opts, :before)
+    after_message = Keyword.get(opts, :after)
 
-    conversation_messages(conversation)
-    |> maybe_before(before_message)
-    |> order_by([m], desc: m.inserted_at)
-    |> limit(^limit)
-    |> preload([:mentions, :attachments])
-    |> Repo.all()
-    |> Enum.reverse()
-    |> enrich_messages()
+    query =
+      conversation_messages(conversation)
+      |> maybe_before(Keyword.get(opts, :before))
+      |> maybe_after(after_message)
+
+    query =
+      if after_message,
+        do: order_by(query, [m], asc: m.inserted_at, asc: m.id),
+        else: order_by(query, [m], desc: m.inserted_at, desc: m.id)
+
+    messages = query |> limit(^limit) |> preload([:mentions, :attachments]) |> Repo.all()
+    messages = if after_message, do: messages, else: Enum.reverse(messages)
+    enrich_messages(messages)
   end
+
+  @doc "Loads an authorized history page, optionally around a message or the first unread message."
+  def message_page(user, conversation, opts \\ []) do
+    if Conversations.participant?(user, conversation) do
+      unread = first_unread_message(user, conversation)
+      messages = page_messages(conversation, opts, unread)
+
+      {:ok,
+       %{
+         messages: messages,
+         has_older?: messages != [] and older_messages?(conversation, hd(messages)),
+         has_newer?: messages != [] and newer_messages?(conversation, List.last(messages)),
+         first_unread_id: unread && unread.id
+       }}
+    else
+      {:error, :forbidden}
+    end
+  end
+
+  defp page_messages(conversation, opts, unread) do
+    cond do
+      opts[:before] || opts[:after] -> list_messages(conversation, opts)
+      opts[:around] -> around_message(conversation, scoped_message(conversation, opts[:around]))
+      opts[:initial] -> around_message(conversation, unread)
+      true -> list_messages(conversation)
+    end
+  end
+
+  defp scoped_message(conversation, id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %Message{} = message <- Repo.get_by(Message, id: id, conversation_id: conversation.id) do
+      message
+    else
+      _ -> nil
+    end
+  end
+
+  defp around_message(conversation, nil), do: list_messages(conversation)
+
+  defp around_message(conversation, message) do
+    list_messages(conversation, before: message, limit: 20) ++
+      [enrich_message(message)] ++ list_messages(conversation, after: message, limit: 29)
+  end
+
+  defp first_unread_message(user, conversation) do
+    last_read_at = Conversations.get_last_read_at(user, conversation)
+
+    query =
+      conversation_messages(conversation)
+      |> where([m], m.account_id != ^user.id and is_nil(m.deleted_at))
+
+    query = if last_read_at, do: where(query, [m], m.inserted_at > ^last_read_at), else: query
+    query |> order_by([m], asc: m.inserted_at, asc: m.id) |> limit(1) |> Repo.one()
+  end
+
+  defp older_messages?(conversation, message),
+    do: conversation |> conversation_messages() |> maybe_before(message) |> Repo.exists?()
+
+  defp newer_messages?(conversation, message),
+    do: conversation |> conversation_messages() |> maybe_after(message) |> Repo.exists?()
 
   @doc "Loads a page ending at the selected message, when it belongs to the conversation."
   def list_messages_through(conversation, id) do
-    with {:ok, id} <- Ecto.UUID.cast(id),
-         %Message{} = target <- Repo.get_by(Message, id: id, conversation_id: conversation.id) do
-      messages =
-        conversation_messages(conversation)
-        |> where([m], m.inserted_at <= ^target.inserted_at)
-        |> order_by([m], desc: m.inserted_at, desc: m.id)
-        |> limit(50)
-        |> preload([:mentions, :attachments])
-        |> Repo.all()
-        |> Enum.reverse()
-        |> enrich_messages()
+    case scoped_message(conversation, id) do
+      nil ->
+        :error
 
-      {:ok, messages}
-    else
-      _ -> :error
+      target ->
+        {:ok, list_messages(conversation, before: target, limit: 49) ++ [enrich_message(target)]}
     end
   end
 
@@ -298,8 +354,14 @@ defmodule Athena.Messaging.Messages do
 
   defp maybe_before(query, nil), do: query
 
-  defp maybe_before(query, %Message{inserted_at: inserted_at}) do
-    where(query, [m], m.inserted_at < ^inserted_at)
+  defp maybe_before(query, %{inserted_at: time, id: id}) do
+    where(query, [m], m.inserted_at < ^time or (m.inserted_at == ^time and m.id < ^id))
+  end
+
+  defp maybe_after(query, nil), do: query
+
+  defp maybe_after(query, %{inserted_at: time, id: id}) do
+    where(query, [m], m.inserted_at > ^time or (m.inserted_at == ^time and m.id > ^id))
   end
 
   defp own_and_not_deleted?(%Message{account_id: account_id, deleted_at: nil}, account_id),

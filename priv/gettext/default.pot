@@ -11692,3 +11692,19 @@ msgstr ""
 
 msgid "Direct messaging is restricted by the administrator."
 msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Earlier messages"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Later messages"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Latest messages"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "New messages: %{count}"
+msgstr ""

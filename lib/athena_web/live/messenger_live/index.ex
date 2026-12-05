@@ -10,6 +10,7 @@ defmodule AthenaWeb.MessengerLive.Index do
   alias AthenaWeb.Presence
 
   @typing_idle_ms 4000
+  @message_window_size 150
 
   @impl true
   def mount(_params, _session, socket) do
@@ -21,6 +22,7 @@ defmodule AthenaWeb.MessengerLive.Index do
       |> assign(:direct_message_mode, SystemSettings.direct_message_mode())
       |> assign(:sending_allowed?, false)
       |> assign(:contacts_revision, 0)
+      |> assign(:window_revision, 0)
       |> assign(:subscribed_conversation_id, nil)
       |> assign(:typing_timeout, nil)
       |> assign(:typing?, false)
@@ -68,28 +70,26 @@ defmodule AthenaWeb.MessengerLive.Index do
           |> assign(:conversation, conversation)
           |> assign_sending_allowed()
 
-        last_read_at = Messaging.get_last_read_at(user, conversation)
-        {messages, message_target} = messages_for_view(conversation, params["message"])
-        read_by_all_at = Messaging.read_by_all_at(user, conversation)
-        items = Enum.map(messages, &message_item(&1, user.id, read_by_all_at))
-        items = divider_items(items, last_read_at, user.id)
+        opts = if params["message"], do: [around: params["message"]], else: [initial: true]
+        {:ok, page} = Messaging.message_page(user, conversation, opts)
+        target = Enum.find(page.messages, &(&1.id == params["message"]))
+
+        scroll_target =
+          cond do
+            target -> "msg-view-#{target.id}"
+            Enum.any?(page.messages, &(&1.id == page.first_unread_id)) -> "read-divider"
+            true -> "bottom"
+          end
 
         socket
         |> assign(:typing_accounts, typing_accounts(conversation.id, user.id))
-        |> assign(:read_by_all_at, read_by_all_at)
-        |> assign(:sent_items, Map.new(Enum.filter(items, & &1.own?), &{&1.id, &1}))
-        |> assign(
-          :attachment_messages,
-          Map.new(Enum.filter(messages, &(&1.attachments != [])), &{&1.id, &1})
-        )
-        |> assign(:deleted_attachment_file_ids, deleted_attachment_file_ids(messages))
-        |> assign(
-          :scroll_target,
-          message_target ||
-            if(Enum.any?(items, &(&1.id == "read-divider")), do: "read-divider", else: "bottom")
-        )
+        |> assign(:read_by_all_at, Messaging.read_by_all_at(user, conversation))
+        |> assign(:first_unread_id, page.first_unread_id)
+        |> assign(:scroll_target, scroll_target)
+        |> assign(:following_tail?, scroll_target == "bottom" and not page.has_newer?)
         |> assign(:page_title, conversation_title(conversation))
-        |> stream(:messages, items, reset: true)
+        |> replace_window(page.messages, page.has_older?, page.has_newer?)
+        |> push_event("scroll_thread", %{conversation_id: conversation.id, to: scroll_target})
 
       {:error, :not_found} ->
         socket
@@ -98,33 +98,43 @@ defmodule AthenaWeb.MessengerLive.Index do
     end
   end
 
-  defp messages_for_view(conversation, nil), do: {Messaging.list_messages(conversation), nil}
+  # Only this bounded window is retained for receipts and attachment updates.
+  defp replace_window(socket, messages, has_older?, has_newer?) do
+    socket =
+      socket
+      |> assign(has_older?: has_older?, has_newer?: has_newer?)
+      |> update(:window_revision, &(&1 + 1))
+      |> cache_window(messages)
 
-  defp messages_for_view(conversation, message_id) do
-    messages = Messaging.list_messages(conversation)
-    target = "msg-view-#{message_id}"
+    items =
+      Enum.map(
+        messages,
+        &message_item(&1, socket.assigns.current_user.id, socket.assigns.read_by_all_at)
+      )
 
-    if Enum.any?(messages, &(&1.id == message_id)) do
-      {messages, target}
-    else
-      case Messaging.list_messages_through(conversation, message_id) do
-        {:ok, history} -> {history, target}
-        :error -> {messages, nil}
-      end
-    end
+    index = Enum.find_index(items, &(&1.id == socket.assigns.first_unread_id))
+
+    items =
+      if index, do: List.insert_at(items, index, %{id: "read-divider", own?: false}), else: items
+
+    stream(socket, :messages, items, reset: true)
   end
 
-  defp divider_items(items, last_read_at, user_id) do
-    index =
-      Enum.find_index(items, fn %{message: message} ->
-        message.account_id != user_id and is_nil(message.deleted_at) and
-          (is_nil(last_read_at) or DateTime.compare(message.inserted_at, last_read_at) == :gt)
-      end)
+  defp cache_window(socket, messages) do
+    user_id = socket.assigns.current_user.id
+    read_at = socket.assigns.read_by_all_at
 
-    case index do
-      nil -> items
-      idx -> List.insert_at(items, idx, %{id: "read-divider", own?: false})
-    end
+    assign(socket,
+      loaded_messages: messages,
+      sent_items:
+        Map.new(
+          for m <- messages,
+              m.account_id == user_id,
+              do: {m.id, message_item(m, user_id, read_at)}
+        ),
+      attachment_messages: Map.new(for m <- messages, m.attachments != [], do: {m.id, m}),
+      deleted_attachment_file_ids: deleted_attachment_file_ids(messages)
+    )
   end
 
   defp message_item(message, user_id, read_by_all_at) do
@@ -151,6 +161,19 @@ defmodule AthenaWeb.MessengerLive.Index do
   end
 
   def handle_event(
+        "thread_position",
+        %{"conversation_id" => id, "at_bottom" => at_bottom},
+        socket
+      )
+      when is_boolean(at_bottom) do
+    if current_conversation?(socket, id) do
+      {:noreply, assign(socket, :following_tail?, at_bottom)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event(
         "messages_seen",
         %{"conversation_id" => id, "message_id" => message_id},
         socket
@@ -164,6 +187,71 @@ defmodule AthenaWeb.MessengerLive.Index do
     end
 
     {:noreply, socket}
+  end
+
+  def handle_event("load_history", %{"conversation_id" => id, "direction" => direction}, socket)
+      when direction in ["older", "newer"] do
+    if current_conversation?(socket, id) and
+         Messaging.participant?(socket.assigns.current_user, socket.assigns.conversation) do
+      {:noreply, load_history(socket, direction)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("jump_latest", %{"conversation_id" => id}, socket) do
+    if current_conversation?(socket, id) do
+      {:noreply, jump_latest(socket)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  defp load_history(%{assigns: %{loaded_messages: []}} = socket, _direction), do: socket
+
+  defp load_history(socket, direction) do
+    socket = assign(socket, :following_tail?, false)
+    %{loaded_messages: messages, current_user: user, conversation: conversation} = socket.assigns
+    opts = if direction == "older", do: [before: hd(messages)], else: [after: List.last(messages)]
+    {:ok, page} = Messaging.message_page(user, conversation, opts)
+
+    if direction == "older" do
+      combined = Enum.uniq_by(page.messages ++ messages, & &1.id)
+      trimmed = Enum.take(combined, @message_window_size)
+
+      replace_window(
+        socket,
+        trimmed,
+        page.has_older?,
+        socket.assigns.has_newer? or length(combined) > length(trimmed)
+      )
+    else
+      combined = Enum.uniq_by(messages ++ page.messages, & &1.id)
+      trimmed = Enum.take(combined, -@message_window_size)
+
+      replace_window(
+        socket,
+        trimmed,
+        socket.assigns.has_older? or length(combined) > length(trimmed),
+        page.has_newer?
+      )
+    end
+  end
+
+  defp jump_latest(socket) do
+    case Messaging.message_page(socket.assigns.current_user, socket.assigns.conversation) do
+      {:ok, page} ->
+        socket
+        |> assign(:following_tail?, true)
+        |> replace_window(page.messages, page.has_older?, page.has_newer?)
+        |> push_event("scroll_thread", %{
+          conversation_id: socket.assigns.conversation.id,
+          to: "bottom"
+        })
+
+      {:error, _} ->
+        socket
+    end
   end
 
   @impl true
@@ -329,16 +417,30 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   defp maybe_append_message(socket, message) do
     if current_conversation?(socket, message.conversation_id) do
-      socket
-      |> put_message(message)
-      |> push_event("scroll_thread", %{conversation_id: message.conversation_id, to: "bottom"})
+      own? = message.account_id == socket.assigns.current_user.id
+
+      socket =
+        cond do
+          socket.assigns.has_newer? and own? -> jump_latest(socket)
+          socket.assigns.has_newer? -> socket
+          own? -> socket |> assign(:following_tail?, true) |> put_message(message)
+          not own? and not socket.assigns.following_tail? -> assign(socket, :has_newer?, true)
+          true -> put_message(socket, message)
+        end
+
+      push_event(socket, "thread_new_message", %{
+        conversation_id: message.conversation_id,
+        message_id: message.id,
+        own: own?
+      })
     else
       socket
     end
   end
 
   defp maybe_update_message(socket, message) do
-    if current_conversation?(socket, message.conversation_id) do
+    if current_conversation?(socket, message.conversation_id) and
+         Enum.any?(socket.assigns.loaded_messages, &(&1.id == message.id)) do
       put_message(socket, message)
     else
       socket
@@ -356,17 +458,33 @@ defmodule AthenaWeb.MessengerLive.Index do
     message = hide_deleted_attachment_files(message, socket.assigns.deleted_attachment_file_ids)
     item = message_item(message, socket.assigns.current_user.id, socket.assigns.read_by_all_at)
 
-    socket =
-      if item.own?, do: update(socket, :sent_items, &Map.put(&1, item.id, item)), else: socket
+    messages =
+      [message | Enum.reject(socket.assigns.loaded_messages, &(&1.id == message.id))]
+      |> Enum.sort_by(&{DateTime.to_unix(&1.inserted_at, :microsecond), &1.id})
+
+    kept = Enum.take(messages, -@message_window_size)
+    removed = messages -- kept
+    index = Enum.find_index(kept, &(&1.id == message.id))
+    socket = cache_window(socket, kept)
+    socket = if removed != [], do: assign(socket, :has_older?, true), else: socket
+
+    socket = Enum.reduce(removed, socket, &stream_delete(&2, :messages, %{id: &1.id}))
 
     socket =
-      if message.attachments != [] do
-        update(socket, :attachment_messages, &Map.put(&1, message.id, message))
-      else
-        socket
-      end
+      if Enum.any?(removed, &(&1.id == socket.assigns.first_unread_id)),
+        do: stream_delete(socket, :messages, %{id: "read-divider"}),
+        else: socket
 
-    stream_insert(socket, :messages, item)
+    if index do
+      divider_offset =
+        if Enum.any?(Enum.take(kept, index + 1), &(&1.id == socket.assigns.first_unread_id)),
+          do: 1,
+          else: 0
+
+      stream_insert(socket, :messages, item, at: index + divider_offset)
+    else
+      socket
+    end
   end
 
   # PubSub messages from different processes can arrive out of order.
@@ -509,6 +627,9 @@ defmodule AthenaWeb.MessengerLive.Index do
           current_user={@current_user}
           messages={@streams.messages}
           scroll_target={@scroll_target}
+          window_revision={@window_revision}
+          has_older?={@has_older?}
+          has_newer?={@has_newer?}
           sending_allowed?={@sending_allowed?}
           typing_accounts={@typing_accounts}
           online_account_ids={@online_account_ids}

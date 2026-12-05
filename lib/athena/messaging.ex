@@ -35,6 +35,7 @@ defmodule Athena.Messaging do
   defdelegate notify_attachment_deleted(file_id), to: Messages
   defdelegate live_attachment_file_ids(), to: Messages
   defdelegate file_attached?(file_id), to: Messages
+  defdelegate message_page(user, conversation, opts \\ []), to: Messages
   defdelegate list_messages_through(conversation, id), to: Messages
 
   defdelegate get_message(id), to: Messages

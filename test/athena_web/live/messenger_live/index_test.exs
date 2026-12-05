@@ -79,7 +79,7 @@ defmodule AthenaWeb.MessengerLive.IndexTest do
 
   defp seen(view, conversation, message) do
     view
-    |> element("#messages-#{conversation.id}")
+    |> element("#thread-#{conversation.id}")
     |> render_hook("messages_seen", %{
       "conversation_id" => conversation.id,
       "message_id" => message.id

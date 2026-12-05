@@ -11414,3 +11414,19 @@ msgstr "Controls who can send direct messages. Disabling the messenger also bloc
 
 msgid "Direct messaging is restricted by the administrator."
 msgstr "Direct messaging is restricted by the administrator."
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Earlier messages"
+msgstr "Earlier messages"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Later messages"
+msgstr "Later messages"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Latest messages"
+msgstr "Latest messages"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "New messages: %{count}"
+msgstr "New messages: %{count}"
