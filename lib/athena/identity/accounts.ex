@@ -543,25 +543,20 @@ defmodule Athena.Identity.Accounts do
   end
 
   @doc """
-  Searches active, non-deleted accounts by login OR profile name
-  (first/last/patronymic), for the open messenger's "start a new
-  conversation" flow.
-
-  Deliberately does **not** scope via `Identity.scope_query/3`/`"users.read"`
-  the way `search_accounts_by_login/3` does above: the messenger is
-  intentionally open (any user may start a conversation with any other
-  active user), so only account status is enforced here, not the
-  `"users.read"` ACL permission. This is a deliberate, documented exception
-  to the ACL system.
+  Searches active accounts by login or profile name. The caller may supply an
+  account-ID subquery to restrict candidates before applying the result limit.
   """
-  @spec search_messageable_accounts(Account.t(), String.t(), integer()) :: [Account.t()]
-  def search_messageable_accounts(current_user, query, limit \\ 10) do
+  def search_messageable_accounts(current_user, query, limit \\ 10, scope \\ :all) do
     query
     |> open_account_search_query()
     |> where([a], a.id != ^current_user.id)
+    |> restrict_account_search(scope)
     |> limit(^limit)
     |> Repo.all()
   end
+
+  defp restrict_account_search(query, :all), do: query
+  defp restrict_account_search(query, scope), do: where(query, [a], a.id in subquery(scope))
 
   @doc """
   Searches active, non-deleted accounts by login OR profile name

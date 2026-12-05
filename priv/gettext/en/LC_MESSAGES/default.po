@@ -11329,3 +11329,104 @@ msgstr "Default personal file quota (MiB)"
 #: lib/athena_web/live/admin_live/settings.ex:86
 msgid "Applies to accounts whose role has no custom file quota."
 msgstr "Applies to accounts whose role has no custom file quota."
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Read"
+msgstr "Read"
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Sent"
+msgstr "Sent"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Chat info"
+msgstr "Chat info"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Participants"
+msgstr "Participants"
+
+msgid "Maximum chat attachment size (MiB)"
+msgstr "Maximum chat attachment size (MiB)"
+
+msgid "Too many attachments."
+msgstr "Too many attachments."
+
+msgid "Attachment upload failed. Try again."
+msgstr "Attachment upload failed. Try again."
+
+msgid "An attachment is unavailable. Remove it and try again."
+msgstr "An attachment is unavailable. Remove it and try again."
+
+msgid "Attach files"
+msgstr "Attach files"
+
+msgid "Choose from My Files"
+msgstr "Choose from My Files"
+
+msgid "Send message"
+msgstr "Send message"
+
+msgid "%{size} per attachment"
+msgstr "%{size} per attachment"
+
+msgid "Manage files"
+msgstr "Manage files"
+
+msgid "Remove attachment"
+msgstr "Remove attachment"
+
+msgid "Attachment deleted"
+msgstr "Attachment deleted"
+
+msgid "Chat attachments"
+msgstr "Chat attachments"
+
+msgid "Open message"
+msgstr "Open message"
+
+msgid "Files you send in chats will appear here."
+msgstr "Files you send in chats will appear here."
+
+msgid "Deleting this file frees storage and removes it from every message where it was attached."
+msgstr "Deleting this file frees storage and removes it from every message where it was attached."
+
+msgid "Could not delete the message."
+msgstr "Could not delete the message."
+
+msgid "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
+msgstr "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
+
+msgid "Direct messages"
+msgstr "Direct messages"
+
+msgid "Everyone"
+msgstr "Everyone"
+
+msgid "Within learning groups"
+msgstr "Within learning groups"
+
+msgid "Between students and their instructors"
+msgstr "Between students and their instructors"
+
+msgid "Controls who can send direct messages. Disabling the messenger also blocks access to group chats."
+msgstr "Controls who can send direct messages. Disabling the messenger also blocks access to group chats."
+
+msgid "Direct messaging is restricted by the administrator."
+msgstr "Direct messaging is restricted by the administrator."
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Earlier messages"
+msgstr "Earlier messages"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Later messages"
+msgstr "Later messages"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Latest messages"
+msgstr "Latest messages"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "New messages: %{count}"
+msgstr "New messages: %{count}"

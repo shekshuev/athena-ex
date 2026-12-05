@@ -81,6 +81,49 @@ defmodule Athena.Messaging.ConversationsTest do
       assert Messaging.count_unread_conversations(alice) == 0
     end
 
+    test "mark_read_through ignores foreign and own messages and advances monotonically" do
+      alice = insert(:account)
+      bob = insert(:account)
+      carol = insert(:account)
+      {:ok, conversation} = Messaging.find_or_create_direct_conversation(alice, bob.id)
+      {:ok, other} = Messaging.find_or_create_direct_conversation(alice, carol.id)
+      {:ok, first} = Messaging.post_message(bob, conversation, %{"body" => "first"})
+      {:ok, second} = Messaging.post_message(bob, conversation, %{"body" => "second"})
+      {:ok, own} = Messaging.post_message(alice, conversation, %{"body" => "reply"})
+      {:ok, foreign} = Messaging.post_message(carol, other, %{"body" => "other"})
+
+      assert :ok = Messaging.mark_read_through(alice, conversation, foreign.id)
+      assert :ok = Messaging.mark_read_through(alice, conversation, own.id)
+      assert :ok = Messaging.mark_read_through(carol, conversation, second.id)
+      assert is_nil(Messaging.get_last_read_at(alice, conversation))
+      assert is_nil(Messaging.read_by_all_at(bob, conversation))
+
+      assert :ok = Messaging.mark_read_through(alice, conversation, second.id)
+      assert :ok = Messaging.mark_read_through(alice, conversation, first.id)
+      assert Messaging.get_last_read_at(alice, conversation) == second.inserted_at
+      assert Messaging.read_by_all_at(bob, conversation) == second.inserted_at
+    end
+
+    test "group receipts require all other participants to reach the message" do
+      cohort = insert(:cohort)
+      sender = insert(:account)
+      first_reader = insert(:account)
+      second_reader = insert(:account)
+
+      for account <- [sender, first_reader, second_reader] do
+        Messaging.add_cohort_participant(cohort.id, account.id)
+      end
+
+      {:ok, conversation} = Messaging.ensure_cohort_conversation(cohort)
+      {:ok, message} = Messaging.post_message(sender, conversation, %{"body" => "hello"})
+
+      :ok = Messaging.mark_read_through(first_reader, conversation, message.id)
+      assert is_nil(Messaging.read_by_all_at(sender, conversation))
+
+      :ok = Messaging.mark_read_through(second_reader, conversation, message.id)
+      assert Messaging.read_by_all_at(sender, conversation) == message.inserted_at
+    end
+
     test "get_last_read_at/2 reflects the cursor before and after mark_read/2" do
       alice = insert(:account)
       bob = insert(:account)

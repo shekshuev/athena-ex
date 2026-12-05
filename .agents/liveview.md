@@ -237,3 +237,12 @@ And **never** do this:
 
 - You are FORBIDDEN from accessing the changeset in the template as it will cause errors
 - **Never** use `<.form let={f} ...>` in the template, instead **always use `<.form for={@form} ...>`**, then drive all form references from the form assign as in `@form[:field]`. The UI should **always** be driven by a `to_form/2` assigned in the LiveView module that is derived from a changeset
+
+## Messenger history
+
+Messenger history uses `(inserted_at, id)` keyset cursors in both directions.
+Open around the first unread or explicitly selected message; never append live
+messages across a gap in history. Keep the rendered stream and server-side
+receipt/attachment caches bounded to 150 messages. Preserve the visible row when
+paging. The viewport hook follows incoming messages only when already at the
+conversation tail; otherwise it counts them and offers a jump to the latest page.

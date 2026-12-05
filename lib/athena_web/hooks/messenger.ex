@@ -6,11 +6,21 @@ defmodule AthenaWeb.Hooks.Messenger do
   """
   import Phoenix.LiveView
   import Phoenix.Component
-  alias Athena.Messaging
+  alias Athena.{Messaging, SystemSettings}
 
   @spec on_mount(atom(), map(), map(), Phoenix.LiveView.Socket.t()) ::
           {:cont, Phoenix.LiveView.Socket.t()}
   def on_mount(:default, _params, _session, socket) do
+    socket = assign(socket, :messenger_enabled?, SystemSettings.messenger_enabled?())
+
+    if socket.view == AthenaWeb.MessengerLive.Index and not socket.assigns.messenger_enabled? do
+      {:halt, redirect(socket, to: "/dashboard")}
+    else
+      mount_inbox(socket)
+    end
+  end
+
+  defp mount_inbox(socket) do
     case socket.assigns[:current_user] do
       nil ->
         {:cont, assign(socket, :unread_conversations_count, 0)}
@@ -33,6 +43,7 @@ defmodule AthenaWeb.Hooks.Messenger do
   # dropped.
   defp subscribe_and_track(socket, user) do
     Phoenix.PubSub.subscribe(Athena.PubSub, "inbox:#{user.id}")
+    Phoenix.PubSub.subscribe(Athena.PubSub, "system_settings")
 
     if socket.view == AthenaWeb.MessengerLive.Index do
       Phoenix.PubSub.subscribe(Athena.PubSub, "presence:lobby")
@@ -47,6 +58,16 @@ defmodule AthenaWeb.Hooks.Messenger do
   # Every other page must never see these – otherwise any page mounted
   # while another user connects/disconnects (a constant background event)
   # would crash with a `FunctionClauseError` in its own `handle_info/2`.
+  defp handle_inbox_event(:direct_message_mode_changed = message, socket) do
+    socket = assign(socket, :messenger_enabled?, SystemSettings.messenger_enabled?())
+
+    if socket.view == AthenaWeb.MessengerLive.Index and not socket.assigns.messenger_enabled? do
+      {:halt, push_navigate(socket, to: "/dashboard")}
+    else
+      propagate_to_messenger(message, socket)
+    end
+  end
+
   defp handle_inbox_event({:inbox_updated, _conversation_id} = message, socket) do
     count = Messaging.count_unread_conversations(socket.assigns.current_user)
     socket = assign(socket, :unread_conversations_count, count)
@@ -68,7 +89,8 @@ defmodule AthenaWeb.Hooks.Messenger do
   # since `MessengerLive.Index` already live-appends the message there.
   defp handle_inbox_event({:new_message_notification, notification}, socket) do
     socket =
-      if viewing_conversation?(socket, notification.conversation_id) do
+      if not socket.assigns.messenger_enabled? or
+           viewing_conversation?(socket, notification.conversation_id) do
         socket
       else
         push_event(socket, "new_message_notification", notification)

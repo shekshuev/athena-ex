@@ -41,6 +41,13 @@ defmodule Athena.Workers.MediaCleanup do
 
     cutoff = DateTime.add(DateTime.utc_now(:second), -@min_age_hours, :hour)
 
+    with :ok <- Media.expire_chat_uploads(cutoff),
+         :ok <- Media.expire_orphaned_chat_files(cutoff) do
+      clean_unreferenced_media(cutoff)
+    end
+  end
+
+  defp clean_unreferenced_media(cutoff) do
     from(f in File,
       where: f.context in [:course_material, :submission] and f.inserted_at < ^cutoff
     )

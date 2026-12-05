@@ -63,6 +63,26 @@ defmodule Athena.Learning do
   defdelegate delete_cohort(user, cohort), to: Cohorts
   defdelegate get_cohort_options(user), to: Cohorts
   defdelegate list_instructed_cohort_ids(account_id), to: Cohorts
+  defdelegate messaging_contact_ids(account_id, mode), to: Cohorts
+
+  @doc "Subscribes to changes in the learning assignments used by messaging policy."
+  def subscribe_to_messaging_contact_updates do
+    Phoenix.PubSub.subscribe(Athena.PubSub, "learning:messaging_contacts")
+  end
+
+  @doc false
+  def notify_messaging_contacts_changed({:ok, _} = result) do
+    Phoenix.PubSub.broadcast(
+      Athena.PubSub,
+      "learning:messaging_contacts",
+      :messaging_contacts_changed
+    )
+
+    result
+  end
+
+  def notify_messaging_contacts_changed(result), do: result
+
   defdelegate instructor_of_cohort?(account_id, cohort_id), to: Cohorts
   defdelegate list_member_cohort_ids(account_id), to: Cohorts
   defdelegate academic_cohort_names_by_account(account_ids), to: Cohorts

@@ -9,7 +9,14 @@ defmodule Athena.Messaging.Conversations do
   alias Athena.Repo
   alias Athena.Identity
   alias Athena.Learning
-  alias Athena.Messaging.{Conversation, ConversationParticipant, Message, MessageMention}
+
+  alias Athena.Messaging.{
+    Conversation,
+    ConversationParticipant,
+    DirectMessagePolicy,
+    Message,
+    MessageMention
+  }
 
   @doc """
   Lists all conversations the given account participates in, ordered by
@@ -64,24 +71,50 @@ defmodule Athena.Messaging.Conversations do
   `conversations.direct_key` unique index).
   """
   @spec find_or_create_direct_conversation(map(), String.t()) ::
-          {:ok, Conversation.t()} | {:error, :cannot_message_self | :not_found | :invalid}
+          {:ok, Conversation.t()}
+          | {:error, :cannot_message_self | :not_found | :invalid | :direct_messages_restricted}
   def find_or_create_direct_conversation(%{id: user_id}, user_id),
     do: {:error, :cannot_message_self}
 
   def find_or_create_direct_conversation(%{id: user_id}, other_account_id) do
-    case Identity.get_account(other_account_id) do
-      {:ok, %{status: :active}} ->
-        direct_key = build_direct_key(user_id, other_account_id)
+    with {:ok, other_account_id} <- normalize_recipient(user_id, other_account_id),
+         {:ok, %{status: :active}} <- Identity.get_account(other_account_id),
+         true <- DirectMessagePolicy.allowed?(user_id, other_account_id) do
+      direct_key = build_direct_key(user_id, other_account_id)
 
-        case get_direct_conversation(direct_key) do
-          nil -> insert_direct_conversation(direct_key, user_id, other_account_id)
-          conversation -> {:ok, conversation}
-        end
-
-      _ ->
-        {:error, :not_found}
+      case get_direct_conversation(direct_key) do
+        nil -> insert_direct_conversation(direct_key, user_id, other_account_id)
+        conversation -> {:ok, conversation}
+      end
+    else
+      false -> {:error, :direct_messages_restricted}
+      {:error, _} = error -> error
+      _ -> {:error, :not_found}
     end
   end
+
+  defp normalize_recipient(user_id, other_account_id) do
+    case Ecto.UUID.cast(other_account_id) do
+      {:ok, ^user_id} -> {:error, :cannot_message_self}
+      {:ok, _} = result -> result
+      :error -> {:error, :not_found}
+    end
+  end
+
+  @doc "Checks the current send policy for a participant."
+  def sending_allowed?(user, %{kind: :direct} = conversation) do
+    recipient =
+      from(cp in ConversationParticipant,
+        where: cp.conversation_id == ^conversation.id and cp.account_id != ^user.id,
+        select: cp.account_id,
+        limit: 1
+      )
+      |> Repo.one()
+
+    not is_nil(recipient) and DirectMessagePolicy.allowed?(user.id, recipient)
+  end
+
+  def sending_allowed?(_user, %{kind: :cohort}), do: Athena.SystemSettings.messenger_enabled?()
 
   @doc """
   Returns the given user's `last_read_at` cursor for a conversation (`nil`
@@ -100,21 +133,82 @@ defmodule Athena.Messaging.Conversations do
     end
   end
 
-  @doc """
-  Marks a conversation as read (up to now) for the given user, and notifies
-  their other sessions/tabs so the unread badge updates live.
-  """
+  @doc "Marks a conversation as read up to the current time."
   @spec mark_read(map(), Conversation.t()) :: :ok
   def mark_read(user, conversation) do
-    now = DateTime.utc_now()
+    advance_read_cursor(user, conversation, DateTime.utc_now())
+  end
 
-    from(cp in ConversationParticipant,
-      where: cp.conversation_id == ^conversation.id and cp.account_id == ^user.id,
-      update: [set: [last_read_at: ^now]]
+  @doc "Marks incoming messages as read through a message shown in the thread."
+  @spec mark_read_through(map(), Conversation.t(), String.t()) :: :ok
+  def mark_read_through(user, conversation, message_id) do
+    with {:ok, id} <- Ecto.UUID.cast(message_id),
+         %DateTime{} = timestamp <-
+           Repo.one(
+             from(m in Message,
+               where: m.id == ^id and m.conversation_id == ^conversation.id,
+               where: m.account_id != ^user.id and is_nil(m.deleted_at),
+               select: m.inserted_at
+             )
+           ) do
+      advance_read_cursor(user, conversation, timestamp)
+    else
+      _ -> :ok
+    end
+  end
+
+  @doc "Returns the read timestamp reached by every other participant, if any."
+  @spec read_by_all_at(map(), Conversation.t()) :: DateTime.t() | nil
+  def read_by_all_at(user, conversation) do
+    participant =
+      from(cp in ConversationParticipant,
+        where: cp.conversation_id == ^conversation.id and cp.account_id == ^user.id,
+        select: 1
+      )
+
+    case Repo.one(
+           from(cp in ConversationParticipant,
+             where: cp.conversation_id == ^conversation.id and cp.account_id != ^user.id,
+             where: exists(subquery(participant)),
+             select: {count(cp.id), count(cp.last_read_at), min(cp.last_read_at)}
+           )
+         ) do
+      {total, total, timestamp} -> timestamp
+      _ -> nil
+    end
+  end
+
+  @doc "Checks whether the given user can participate in the conversation."
+  def participant?(user, conversation) do
+    Repo.exists?(
+      from(cp in ConversationParticipant,
+        where: cp.conversation_id == ^conversation.id and cp.account_id == ^user.id
+      )
     )
-    |> Repo.update_all([])
+  end
 
-    Phoenix.PubSub.broadcast(Athena.PubSub, "inbox:#{user.id}", {:inbox_updated, conversation.id})
+  defp advance_read_cursor(user, conversation, timestamp) do
+    {updated, _} =
+      from(cp in ConversationParticipant,
+        where: cp.conversation_id == ^conversation.id and cp.account_id == ^user.id,
+        where: is_nil(cp.last_read_at) or cp.last_read_at < ^timestamp,
+        update: [set: [last_read_at: ^timestamp]]
+      )
+      |> Repo.update_all([])
+
+    if updated > 0 do
+      Phoenix.PubSub.broadcast(
+        Athena.PubSub,
+        "inbox:#{user.id}",
+        {:inbox_updated, conversation.id}
+      )
+
+      Phoenix.PubSub.broadcast(
+        Athena.PubSub,
+        "conversation:#{conversation.id}",
+        {:conversation_read, conversation.id, user.id}
+      )
+    end
 
     :ok
   end
@@ -153,14 +247,35 @@ defmodule Athena.Messaging.Conversations do
   """
   @spec list_participant_accounts(Conversation.t()) :: [Athena.Identity.Account.t()]
   def list_participant_accounts(conversation) do
-    account_ids =
-      from(cp in ConversationParticipant,
-        where: cp.conversation_id == ^conversation.id,
-        select: cp.account_id
-      )
-      |> Repo.all()
+    conversation
+    |> participant_accounts_query()
+    |> load_participant_accounts()
+  end
 
-    account_ids |> Identity.get_accounts_map() |> Map.values()
+  @doc "Lists participants only when the viewer belongs to the conversation."
+  @spec list_participant_accounts(map(), Conversation.t()) :: [Athena.Identity.Account.t()]
+  def list_participant_accounts(user, conversation) do
+    viewer =
+      from(cp in ConversationParticipant,
+        where: cp.conversation_id == ^conversation.id and cp.account_id == ^user.id,
+        select: 1
+      )
+
+    conversation
+    |> participant_accounts_query()
+    |> where(exists(subquery(viewer)))
+    |> load_participant_accounts()
+  end
+
+  defp participant_accounts_query(conversation) do
+    from(cp in ConversationParticipant,
+      where: cp.conversation_id == ^conversation.id,
+      select: cp.account_id
+    )
+  end
+
+  defp load_participant_accounts(query) do
+    query |> Repo.all() |> Identity.get_accounts_map() |> Map.values()
   end
 
   @doc """

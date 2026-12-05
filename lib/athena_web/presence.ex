@@ -5,6 +5,8 @@ defmodule AthenaWeb.Presence do
   conversation-scoped – see the Messenger plan for why one shared topic is
   used instead of one per conversation).
 
+  A separate conversation topic tracks active typing sessions.
+
   When an account's presence list becomes fully empty (all their tabs
   disconnected), records `last_seen_at` on their account.
   """
