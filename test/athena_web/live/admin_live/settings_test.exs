@@ -6,7 +6,9 @@ defmodule AthenaWeb.AdminLive.SettingsTest do
 
   alias Athena.{Media, SystemSettings}
 
-  test "disabling direct messages makes existing chats read-only", %{conn: conn} do
+  test "disabling the messenger hides navigation and redirects existing and new chat visits", %{
+    conn: conn
+  } do
     admin =
       insert(:account, role: insert(:role, permissions: ["settings.read", "settings.update"]))
 
@@ -19,6 +21,9 @@ defmodule AthenaWeb.AdminLive.SettingsTest do
     conn = init_test_session(conn, %{account_id: admin.id})
     {:ok, chat, _html} = live(conn, ~p"/messenger/#{conversation.id}")
     {:ok, settings, _html} = live(conn, ~p"/admin/settings")
+    {:ok, dashboard, _html} = live(conn, ~p"/dashboard")
+
+    assert has_element?(dashboard, "#sidebar-messenger")
 
     settings
     |> form("#direct-message-mode-form", setting: %{direct_message_mode: "disabled"})
@@ -33,9 +38,9 @@ defmodule AthenaWeb.AdminLive.SettingsTest do
     assert {:error, :direct_messages_restricted} =
              Athena.Messaging.edit_message(admin, message, %{"body" => "blocked"})
 
-    assert has_element?(chat, "#direct-message-restriction")
-    refute has_element?(chat, "#composer-#{conversation.id}")
-    assert has_element?(chat, "#msg-view-#{message.id}", "history")
+    assert_redirect(chat, ~p"/dashboard")
+    refute has_element?(dashboard, "#sidebar-messenger")
+    refute has_element?(settings, "#sidebar-messenger")
 
     assert {:error, :direct_messages_restricted} =
              Athena.Messaging.post_message(admin, conversation, %{"body" => "blocked"})
@@ -43,7 +48,29 @@ defmodule AthenaWeb.AdminLive.SettingsTest do
     cohort = insert(:cohort)
     Athena.Messaging.add_cohort_participant(cohort.id, admin.id)
     {:ok, group} = Athena.Messaging.ensure_cohort_conversation(cohort)
-    assert {:ok, _} = Athena.Messaging.post_message(admin, group, %{"body" => "group message"})
+
+    assert {:error, :direct_messages_restricted} =
+             Athena.Messaging.post_message(admin, group, %{"body" => "group message"})
+
+    for path <- [
+          ~p"/messenger",
+          ~p"/messenger/new",
+          ~p"/messenger/#{conversation.id}",
+          ~p"/messenger/#{group.id}"
+        ] do
+      assert {:error, {:redirect, %{to: "/dashboard"}}} = live(conn, path)
+    end
+
+    assert {:ok, %{body: "history"}} = Athena.Messaging.get_message(message.id)
+
+    settings
+    |> form("#direct-message-mode-form", setting: %{direct_message_mode: "open"})
+    |> render_submit()
+
+    assert has_element?(dashboard, "#sidebar-messenger")
+    assert {:ok, reopened, _html} = live(conn, ~p"/messenger/#{conversation.id}")
+    assert has_element?(reopened, "#composer-#{conversation.id}")
+    assert has_element?(reopened, "#msg-view-#{message.id}", "history")
   end
 
   test "saves both settings independently and preserves explicit role quotas", %{conn: conn} do

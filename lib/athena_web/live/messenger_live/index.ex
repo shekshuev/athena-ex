@@ -5,7 +5,7 @@ defmodule AthenaWeb.MessengerLive.Index do
   """
   use AthenaWeb, :live_view
 
-  alias Athena.{Identity, Messaging, SystemSettings}
+  alias Athena.{Identity, Learning, Messaging, SystemSettings}
   alias AthenaWeb.MessengerLive.ComposerComponent
   alias AthenaWeb.Presence
 
@@ -13,13 +13,14 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Phoenix.PubSub.subscribe(Athena.PubSub, "system_settings")
+    if connected?(socket), do: Learning.subscribe_to_messaging_contact_updates()
 
     socket =
       socket
       |> assign(:conversation, nil)
       |> assign(:direct_message_mode, SystemSettings.direct_message_mode())
       |> assign(:sending_allowed?, false)
+      |> assign(:contacts_revision, 0)
       |> assign(:subscribed_conversation_id, nil)
       |> assign(:typing_timeout, nil)
       |> assign(:typing?, false)
@@ -166,6 +167,18 @@ defmodule AthenaWeb.MessengerLive.Index do
   end
 
   @impl true
+  def handle_info(:messaging_contacts_changed, %{assigns: %{direct_message_mode: mode}} = socket)
+      when mode in [:learning, :instructors] do
+    socket =
+      socket
+      |> update(:contacts_revision, &(&1 + 1))
+      |> assign_sending_allowed()
+
+    {:noreply, if(socket.assigns.sending_allowed?, do: socket, else: set_typing(socket, false))}
+  end
+
+  def handle_info(:messaging_contacts_changed, socket), do: {:noreply, socket}
+
   def handle_info(:direct_message_mode_changed, socket) do
     socket =
       socket
@@ -484,6 +497,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           module={AthenaWeb.MessengerLive.NewDmComponent}
           id="new-dm"
           direct_message_mode={@direct_message_mode}
+          contacts_revision={@contacts_revision}
           current_user={@current_user}
         />
 
@@ -506,7 +520,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           title={gettext("Select a conversation")}
           description={
             if @direct_message_mode == :disabled,
-              do: gettext("Direct messaging is restricted by your institution."),
+              do: gettext("Direct messaging is restricted by the administrator."),
               else: gettext("Choose a conversation from the list, or start a new one.")
           }
           class="m-auto"

@@ -11687,8 +11687,8 @@ msgstr ""
 msgid "Between students and their instructors"
 msgstr ""
 
-msgid "Controls who can send direct messages. Participants can still read their message history."
+msgid "Controls who can send direct messages. Disabling the messenger also blocks access to group chats."
 msgstr ""
 
-msgid "Direct messaging is restricted by your institution."
+msgid "Direct messaging is restricted by the administrator."
 msgstr ""

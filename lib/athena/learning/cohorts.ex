@@ -130,6 +130,7 @@ defmodule Athena.Learning.Cohorts do
         "cohort.created",
         &[cohort_id: &1.id, type: &1.type, name: &1.name, by: user.id]
       )
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       Audit.warning("cohort.create_refused", by: user.id)
       {:error, :forbidden}
@@ -178,6 +179,7 @@ defmodule Athena.Learning.Cohorts do
         "cohort.updated",
         &[cohort_id: &1.id, type: &1.type, name: &1.name, by: user.id]
       )
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       Audit.warning("cohort.update_refused", cohort_id: cohort.id, by: user.id)
       {:error, :forbidden}
@@ -241,6 +243,7 @@ defmodule Athena.Learning.Cohorts do
       cohort
       |> Repo.delete()
       |> Audit.on_ok("cohort.deleted", &[cohort_id: &1.id, type: &1.type, by: user.id])
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       Audit.warning("cohort.delete_refused", cohort_id: cohort.id, by: user.id)
       {:error, :forbidden}
@@ -419,6 +422,7 @@ defmodule Athena.Learning.Cohorts do
         "cohort.student_added",
         &[cohort_id: &1.cohort_id, account_id: &1.account_id, by: user.id]
       )
+      |> Athena.Learning.notify_messaging_contacts_changed()
     end
   end
 
@@ -531,7 +535,7 @@ defmodule Athena.Learning.Cohorts do
             by: user.id
           )
 
-          result
+          Athena.Learning.notify_messaging_contacts_changed(result)
 
         error ->
           error

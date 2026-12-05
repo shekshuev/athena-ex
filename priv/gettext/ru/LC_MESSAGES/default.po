@@ -11738,8 +11738,8 @@ msgstr "В рамках учебных групп"
 msgid "Between students and their instructors"
 msgstr "Между обучающимися и их преподавателями"
 
-msgid "Controls who can send direct messages. Participants can still read their message history."
-msgstr "Определяет, кто может отправлять личные сообщения. Участники могут читать историю переписки."
+msgid "Controls who can send direct messages. Disabling the messenger also blocks access to group chats."
+msgstr "Определяет, кто может отправлять личные сообщения. Отключение мессенджера также закрывает доступ к групповым чатам."
 
-msgid "Direct messaging is restricted by your institution."
-msgstr "Вуз ограничил отправку личных сообщений."
+msgid "Direct messaging is restricted by the administrator."
+msgstr "Администратор ограничил отправку личных сообщений."

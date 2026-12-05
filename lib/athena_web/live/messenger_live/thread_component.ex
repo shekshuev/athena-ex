@@ -201,7 +201,7 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
           id="direct-message-restriction"
           class="text-sm text-base-content/70"
         >
-          {gettext("Direct messaging is restricted by your institution.")}
+          {gettext("Direct messaging is restricted by the administrator.")}
         </p>
         <.live_component
           :if={@sending_allowed?}

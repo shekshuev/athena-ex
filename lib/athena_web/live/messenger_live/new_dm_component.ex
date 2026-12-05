@@ -10,12 +10,31 @@ defmodule AthenaWeb.MessengerLive.NewDmComponent do
     socket =
       socket
       |> assign_new(:direct_message_mode, fn -> assigns.direct_message_mode end)
+      |> assign_new(:contacts_revision, fn -> assigns.contacts_revision end)
       |> clear_stale_search(assigns.direct_message_mode)
+      |> refresh_contacts(assigns.contacts_revision)
       |> assign(assigns)
       |> assign_new(:search_form, fn -> to_form(%{"query" => ""}) end)
       |> assign_new(:search_results, fn -> [] end)
 
     {:ok, socket}
+  end
+
+  defp refresh_contacts(socket, revision) do
+    if socket.assigns.contacts_revision != revision do
+      query = socket.assigns.search_form[:query].value || ""
+      assign(socket, :search_results, search_contacts(socket.assigns.current_user, query))
+    else
+      socket
+    end
+  end
+
+  defp search_contacts(user, query) do
+    query = String.trim(query)
+
+    if String.length(query) >= 2,
+      do: Messaging.search_direct_message_contacts(user, query),
+      else: []
   end
 
   defp clear_stale_search(socket, mode) do
@@ -28,12 +47,7 @@ defmodule AthenaWeb.MessengerLive.NewDmComponent do
 
   @impl true
   def handle_event("search_users", %{"query" => query}, socket) do
-    results =
-      if String.length(String.trim(query)) >= 2 do
-        Messaging.search_direct_message_contacts(socket.assigns.current_user, String.trim(query))
-      else
-        []
-      end
+    results = search_contacts(socket.assigns.current_user, query)
 
     {:noreply,
      socket
@@ -49,7 +63,11 @@ defmodule AthenaWeb.MessengerLive.NewDmComponent do
 
       {:error, :direct_messages_restricted} ->
         {:noreply,
-         put_flash(socket, :error, gettext("Direct messaging is restricted by your institution."))}
+         put_flash(
+           socket,
+           :error,
+           gettext("Direct messaging is restricted by the administrator.")
+         )}
 
       {:error, _reason} ->
         {:noreply, put_flash(socket, :error, gettext("Could not start this conversation."))}
@@ -68,10 +86,15 @@ defmodule AthenaWeb.MessengerLive.NewDmComponent do
       </div>
 
       <p :if={@direct_message_mode == :disabled} class="p-4 text-sm text-base-content/70">
-        {gettext("Direct messaging is restricted by your institution.")}
+        {gettext("Direct messaging is restricted by the administrator.")}
       </p>
       <div :if={@direct_message_mode != :disabled} class="p-4 max-w-md w-full mx-auto">
-        <.form for={@search_form} phx-change="search_users" phx-target={@myself}>
+        <.form
+          for={@search_form}
+          id="messenger-contact-search"
+          phx-change="search_users"
+          phx-target={@myself}
+        >
           <.input
             field={@search_form[:query]}
             type="text"

@@ -82,8 +82,12 @@
             </div>
           </.link>
         </li>
-        <li>
-          <.link navigate={~p"/messenger"} class="flex items-center justify-between">
+        <li :if={@messenger_enabled?}>
+          <.link
+            id="sidebar-messenger"
+            navigate={~p"/messenger"}
+            class="flex items-center justify-between"
+          >
             <div class="flex items-center gap-2">
               <.icon name="hero-chat-bubble-left-right" class="size-6 shrink-0" />
               <span class="group-[.is-collapsed]/sidebar:hidden font-bold truncate">

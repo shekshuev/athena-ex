@@ -117,7 +117,7 @@ defmodule AthenaWeb.AdminLive.Settings do
         />
         <p class="text-sm text-base-content/70">
           {gettext(
-            "Controls who can send direct messages. Participants can still read their message history."
+            "Controls who can send direct messages. Disabling the messenger also blocks access to group chats."
           )}
         </p>
         <.button :if={@can_update?} type="submit" variant="primary">{gettext("Save")}</.button>

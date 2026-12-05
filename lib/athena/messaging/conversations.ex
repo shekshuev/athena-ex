@@ -114,7 +114,7 @@ defmodule Athena.Messaging.Conversations do
     not is_nil(recipient) and DirectMessagePolicy.allowed?(user.id, recipient)
   end
 
-  def sending_allowed?(_user, %{kind: :cohort}), do: true
+  def sending_allowed?(_user, %{kind: :cohort}), do: Athena.SystemSettings.messenger_enabled?()
 
   @doc """
   Returns the given user's `last_read_at` cursor for a conversation (`nil`

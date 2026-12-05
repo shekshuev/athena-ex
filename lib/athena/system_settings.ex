@@ -10,6 +10,7 @@ defmodule Athena.SystemSettings do
   @mib 1024 * 1024
 
   def direct_message_mode, do: get_settings().direct_message_mode
+  def messenger_enabled?, do: direct_message_mode() != :disabled
   def default_locale, do: get_settings().default_locale
   def default_file_quota_bytes, do: get_settings().default_file_quota_mib * @mib
   def chat_attachment_limit_bytes, do: get_settings().chat_attachment_limit_mib * @mib
