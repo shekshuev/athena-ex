@@ -12,6 +12,7 @@ defmodule AthenaWeb.AdminLive.Settings do
         {:ok,
          assign(socket,
            page_title: gettext("System Settings"),
+           direct_message_form: to_form(forms.direct_message_mode, as: :setting),
            locale_form: to_form(forms.default_locale, as: :setting),
            quota_form: to_form(forms.default_file_quota_mib, as: :setting),
            chat_attachment_form: to_form(forms.chat_attachment_limit_mib, as: :setting),
@@ -34,6 +35,10 @@ defmodule AthenaWeb.AdminLive.Settings do
 
   def handle_event("save_chat_attachment_limit", %{"setting" => attrs}, socket) do
     save_setting(socket, :chat_attachment_limit_mib, :chat_attachment_form, attrs)
+  end
+
+  def handle_event("save_direct_message_mode", %{"setting" => attrs}, socket) do
+    save_setting(socket, :direct_message_mode, :direct_message_form, attrs)
   end
 
   defp save_setting(socket, field, form, attrs) do
@@ -89,6 +94,31 @@ defmodule AthenaWeb.AdminLive.Settings do
         />
         <p class="text-sm text-base-content/70">
           {gettext("Applies to accounts whose role has no custom file quota.")}
+        </p>
+        <.button :if={@can_update?} type="submit" variant="primary">{gettext("Save")}</.button>
+      </.form>
+      <.form
+        for={@direct_message_form}
+        id="direct-message-mode-form"
+        phx-submit="save_direct_message_mode"
+        class="space-y-3"
+      >
+        <.input
+          field={@direct_message_form[:direct_message_mode]}
+          type="select"
+          label={gettext("Direct messages")}
+          options={[
+            {gettext("Everyone"), :open},
+            {gettext("Within learning groups"), :learning},
+            {gettext("Between students and their instructors"), :instructors},
+            {gettext("Disabled"), :disabled}
+          ]}
+          disabled={!@can_update?}
+        />
+        <p class="text-sm text-base-content/70">
+          {gettext(
+            "Controls who can send direct messages. Participants can still read their message history."
+          )}
         </p>
         <.button :if={@can_update?} type="submit" variant="primary">{gettext("Save")}</.button>
       </.form>

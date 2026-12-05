@@ -4,10 +4,16 @@ defmodule Athena.Messaging do
   chat.
   """
 
-  alias Athena.Messaging.{Conversations, Messages}
+  alias Athena.Messaging.{Conversations, DirectMessagePolicy, Messages}
 
   defdelegate list_conversations(user), to: Conversations
   defdelegate get_conversation(user, id), to: Conversations
+
+  defdelegate search_direct_message_contacts(user, query, limit \\ 10),
+    to: DirectMessagePolicy,
+    as: :search
+
+  defdelegate sending_allowed?(user, conversation), to: Conversations
   defdelegate find_or_create_direct_conversation(user, other_account_id), to: Conversations
   defdelegate mark_read(user, conversation), to: Conversations
   defdelegate mark_read_through(user, conversation, message_id), to: Conversations

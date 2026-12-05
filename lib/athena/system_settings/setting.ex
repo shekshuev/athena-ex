@@ -8,11 +8,18 @@ defmodule Athena.SystemSettings.Setting do
   @locales ~w(en ru)
 
   schema "system_settings" do
+    field :direct_message_mode, Ecto.Enum, values: [:open, :learning, :instructors, :disabled]
     field :default_locale, :string
     field :default_file_quota_mib, :integer
     field :chat_attachment_limit_mib, :integer
 
     timestamps(type: :utc_datetime)
+  end
+
+  def changeset(setting, :direct_message_mode, attrs) do
+    setting
+    |> cast(attrs, [:direct_message_mode])
+    |> validate_required([:direct_message_mode])
   end
 
   def changeset(setting, :default_locale, attrs) do

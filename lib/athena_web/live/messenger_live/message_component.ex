@@ -147,6 +147,7 @@ defmodule AthenaWeb.MessengerLive.MessageComponent do
           <button
             type="button"
             class="text-[11px] text-base-content/50 hover:text-primary"
+            data-edit-message
             phx-click={show_edit(@message.id)}
           >
             {gettext("Edit")}

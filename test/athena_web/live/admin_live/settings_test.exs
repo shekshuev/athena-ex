@@ -6,6 +6,46 @@ defmodule AthenaWeb.AdminLive.SettingsTest do
 
   alias Athena.{Media, SystemSettings}
 
+  test "disabling direct messages makes existing chats read-only", %{conn: conn} do
+    admin =
+      insert(:account, role: insert(:role, permissions: ["settings.read", "settings.update"]))
+
+    recipient = insert(:account)
+    {:ok, conversation} = Athena.Messaging.find_or_create_direct_conversation(admin, recipient.id)
+
+    assert {:ok, message} =
+             Athena.Messaging.post_message(admin, conversation, %{"body" => "history"})
+
+    conn = init_test_session(conn, %{account_id: admin.id})
+    {:ok, chat, _html} = live(conn, ~p"/messenger/#{conversation.id}")
+    {:ok, settings, _html} = live(conn, ~p"/admin/settings")
+
+    settings
+    |> form("#direct-message-mode-form", setting: %{direct_message_mode: "disabled"})
+    |> render_submit()
+
+    assert Athena.SystemSettings.direct_message_mode() == :disabled
+    assert [] == Athena.Messaging.search_direct_message_contacts(admin, recipient.login)
+
+    assert {:error, :direct_messages_restricted} =
+             Athena.Messaging.find_or_create_direct_conversation(admin, recipient.id)
+
+    assert {:error, :direct_messages_restricted} =
+             Athena.Messaging.edit_message(admin, message, %{"body" => "blocked"})
+
+    assert has_element?(chat, "#direct-message-restriction")
+    refute has_element?(chat, "#composer-#{conversation.id}")
+    assert has_element?(chat, "#msg-view-#{message.id}", "history")
+
+    assert {:error, :direct_messages_restricted} =
+             Athena.Messaging.post_message(admin, conversation, %{"body" => "blocked"})
+
+    cohort = insert(:cohort)
+    Athena.Messaging.add_cohort_participant(cohort.id, admin.id)
+    {:ok, group} = Athena.Messaging.ensure_cohort_conversation(cohort)
+    assert {:ok, _} = Athena.Messaging.post_message(admin, group, %{"body" => "group message"})
+  end
+
   test "saves both settings independently and preserves explicit role quotas", %{conn: conn} do
     role = insert(:role, permissions: ["settings.read", "settings.update", "files.read"])
     user = insert(:account, role: role)
@@ -54,6 +94,10 @@ defmodule AthenaWeb.AdminLive.SettingsTest do
       live(init_test_session(conn, %{account_id: user.id}), ~p"/admin/settings")
 
     assert has_element?(view, "#default-locale-form select[disabled]")
+    assert has_element?(view, "#direct-message-mode-form select[disabled]")
+
+    assert {:error, :forbidden} =
+             SystemSettings.update(user, :direct_message_mode, %{direct_message_mode: :disabled})
 
     assert {:error, :forbidden} =
              SystemSettings.update(user, :default_locale, %{default_locale: "ru"})

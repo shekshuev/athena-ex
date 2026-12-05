@@ -63,6 +63,7 @@ defmodule Athena.Learning do
   defdelegate delete_cohort(user, cohort), to: Cohorts
   defdelegate get_cohort_options(user), to: Cohorts
   defdelegate list_instructed_cohort_ids(account_id), to: Cohorts
+  defdelegate messaging_contact_ids(account_id, mode), to: Cohorts
   defdelegate instructor_of_cohort?(account_id, cohort_id), to: Cohorts
   defdelegate list_member_cohort_ids(account_id), to: Cohorts
   defdelegate academic_cohort_names_by_account(account_ids), to: Cohorts

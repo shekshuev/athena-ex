@@ -166,7 +166,10 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
       </.modal>
 
       <div
-        class="min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-2"
+        class={[
+          "min-h-0 flex-1 overflow-y-auto px-4 py-3 space-y-2",
+          !@sending_allowed? && "[&_[data-edit-message]]:hidden"
+        ]}
         id={"messages-#{@conversation.id}"}
         phx-update="stream"
         phx-hook="MessageViewport"
@@ -193,7 +196,15 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
       </div>
 
       <div class="border-t border-base-300 p-3 shrink-0">
+        <p
+          :if={!@sending_allowed?}
+          id="direct-message-restriction"
+          class="text-sm text-base-content/70"
+        >
+          {gettext("Direct messaging is restricted by your institution.")}
+        </p>
         <.live_component
+          :if={@sending_allowed?}
           module={AthenaWeb.MessengerLive.ComposerComponent}
           id={"composer-#{@conversation.id}"}
           conversation={@conversation}

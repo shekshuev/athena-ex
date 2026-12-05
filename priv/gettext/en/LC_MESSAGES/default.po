@@ -11396,3 +11396,21 @@ msgstr "Could not delete the message."
 
 msgid "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
 msgstr "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
+
+msgid "Direct messages"
+msgstr "Direct messages"
+
+msgid "Everyone"
+msgstr "Everyone"
+
+msgid "Within learning groups"
+msgstr "Within learning groups"
+
+msgid "Between students and their instructors"
+msgstr "Between students and their instructors"
+
+msgid "Controls who can send direct messages. Participants can still read their message history."
+msgstr "Controls who can send direct messages. Participants can still read their message history."
+
+msgid "Direct messaging is restricted by your institution."
+msgstr "Direct messaging is restricted by your institution."

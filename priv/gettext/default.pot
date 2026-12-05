@@ -11674,3 +11674,21 @@ msgstr ""
 
 msgid "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
 msgstr ""
+
+msgid "Direct messages"
+msgstr ""
+
+msgid "Everyone"
+msgstr ""
+
+msgid "Within learning groups"
+msgstr ""
+
+msgid "Between students and their instructors"
+msgstr ""
+
+msgid "Controls who can send direct messages. Participants can still read their message history."
+msgstr ""
+
+msgid "Direct messaging is restricted by your institution."
+msgstr ""

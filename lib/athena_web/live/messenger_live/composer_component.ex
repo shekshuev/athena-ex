@@ -227,6 +227,9 @@ defmodule AthenaWeb.MessengerLive.ComposerComponent do
           staged_files: []
         )
 
+      {:error, :direct_messages_restricted} ->
+        put_flash(socket, :error, gettext("Direct messaging is restricted by your institution."))
+
       {:error, :invalid_attachment} ->
         put_flash(
           socket,

@@ -5,8 +5,7 @@ defmodule AthenaWeb.MessengerLive.Index do
   """
   use AthenaWeb, :live_view
 
-  alias Athena.Identity
-  alias Athena.Messaging
+  alias Athena.{Identity, Messaging, SystemSettings}
   alias AthenaWeb.MessengerLive.ComposerComponent
   alias AthenaWeb.Presence
 
@@ -14,9 +13,13 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
+    if connected?(socket), do: Phoenix.PubSub.subscribe(Athena.PubSub, "system_settings")
+
     socket =
       socket
       |> assign(:conversation, nil)
+      |> assign(:direct_message_mode, SystemSettings.direct_message_mode())
+      |> assign(:sending_allowed?, false)
       |> assign(:subscribed_conversation_id, nil)
       |> assign(:typing_timeout, nil)
       |> assign(:typing?, false)
@@ -62,6 +65,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           |> unsubscribe_conversation()
           |> subscribe_conversation(conversation.id)
           |> assign(:conversation, conversation)
+          |> assign_sending_allowed()
 
         last_read_at = Messaging.get_last_read_at(user, conversation)
         {messages, message_target} = messages_for_view(conversation, params["message"])
@@ -162,6 +166,15 @@ defmodule AthenaWeb.MessengerLive.Index do
   end
 
   @impl true
+  def handle_info(:direct_message_mode_changed, socket) do
+    socket =
+      socket
+      |> assign(:direct_message_mode, SystemSettings.direct_message_mode())
+      |> assign_sending_allowed()
+
+    {:noreply, if(socket.assigns.sending_allowed?, do: socket, else: set_typing(socket, false))}
+  end
+
   def handle_info({:new_message, message}, socket) do
     {:noreply, maybe_append_message(socket, message)}
   end
@@ -230,6 +243,14 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  defp assign_sending_allowed(%{assigns: %{conversation: nil}} = socket),
+    do: assign(socket, :sending_allowed?, false)
+
+  defp assign_sending_allowed(socket) do
+    %{current_user: user, conversation: conversation} = socket.assigns
+    assign(socket, :sending_allowed?, Messaging.sending_allowed?(user, conversation))
+  end
+
   defp typing_accounts(id, user_id) do
     "conversation:#{id}"
     |> Presence.list()
@@ -243,7 +264,7 @@ defmodule AthenaWeb.MessengerLive.Index do
 
     socket = assign(socket, :typing_timeout, nil)
 
-    if typing? and connected?(socket) do
+    if typing? and connected?(socket) and socket.assigns.sending_allowed? do
       start_or_extend_typing(socket)
     else
       stop_typing(socket)
@@ -449,6 +470,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           has_conversations={@has_conversations}
           has_cohort_conversations={@has_cohort_conversations}
           current_conversation_id={@conversation && @conversation.id}
+          direct_message_mode={@direct_message_mode}
           current_user={@current_user}
         />
       </div>
@@ -461,6 +483,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           :if={@live_action == :new}
           module={AthenaWeb.MessengerLive.NewDmComponent}
           id="new-dm"
+          direct_message_mode={@direct_message_mode}
           current_user={@current_user}
         />
 
@@ -472,6 +495,7 @@ defmodule AthenaWeb.MessengerLive.Index do
           current_user={@current_user}
           messages={@streams.messages}
           scroll_target={@scroll_target}
+          sending_allowed?={@sending_allowed?}
           typing_accounts={@typing_accounts}
           online_account_ids={@online_account_ids}
         />
@@ -480,10 +504,19 @@ defmodule AthenaWeb.MessengerLive.Index do
           :if={@live_action == :index}
           icon="hero-chat-bubble-left-right"
           title={gettext("Select a conversation")}
-          description={gettext("Choose a conversation from the list, or start a new one.")}
+          description={
+            if @direct_message_mode == :disabled,
+              do: gettext("Direct messaging is restricted by your institution."),
+              else: gettext("Choose a conversation from the list, or start a new one.")
+          }
           class="m-auto"
         >
-          <.button variant="primary" class="mt-4" phx-click="new_conversation">
+          <.button
+            :if={@direct_message_mode != :disabled}
+            variant="primary"
+            class="mt-4"
+            phx-click="new_conversation"
+          >
             <.icon name="hero-pencil-square" class="size-4" />
             {gettext("New Message")}
           </.button>

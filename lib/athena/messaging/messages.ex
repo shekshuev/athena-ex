@@ -78,12 +78,19 @@ defmodule Athena.Messaging.Messages do
   inbox update to every other participant.
   """
   @spec post_message(map(), Conversation.t(), map()) ::
-          {:ok, Message.t()} | {:error, Ecto.Changeset.t() | :forbidden | :invalid_attachment}
+          {:ok, Message.t()}
+          | {:error,
+             Ecto.Changeset.t() | :forbidden | :invalid_attachment | :direct_messages_restricted}
   def post_message(user, conversation, attrs) do
-    if Conversations.participant?(user, conversation) do
-      do_post_message(user, conversation, attrs)
-    else
-      {:error, :forbidden}
+    cond do
+      not Conversations.participant?(user, conversation) ->
+        {:error, :forbidden}
+
+      not Conversations.sending_allowed?(user, conversation) ->
+        {:error, :direct_messages_restricted}
+
+      true ->
+        do_post_message(user, conversation, attrs)
     end
   end
 
@@ -225,24 +232,26 @@ defmodule Athena.Messaging.Messages do
   deleted. Broadcasts the update to the conversation topic.
   """
   @spec edit_message(map(), Message.t(), map()) ::
-          {:ok, Message.t()} | {:error, Ecto.Changeset.t()} | {:error, :forbidden}
+          {:ok, Message.t()}
+          | {:error, Ecto.Changeset.t() | :forbidden | :direct_messages_restricted}
   def edit_message(user, %Message{} = message, attrs \\ %{}) do
-    if own_and_not_deleted?(message, user.id) do
-      message
-      |> Message.edit_changeset(attrs)
-      |> Repo.update()
-      |> case do
-        {:ok, updated} ->
-          updated = enrich_message(updated)
-          broadcast(updated, :message_updated)
-          {:ok, updated}
-
-        error ->
-          error
-      end
+    with true <- own_and_not_deleted?(message, user.id),
+         %Conversation{} = conversation <- Repo.get(Conversation, message.conversation_id),
+         :ok <- authorize_send(user, conversation),
+         {:ok, updated} <- message |> Message.edit_changeset(attrs) |> Repo.update() do
+      updated = enrich_message(updated)
+      broadcast(updated, :message_updated)
+      {:ok, updated}
     else
-      {:error, :forbidden}
+      {:error, _} = error -> error
+      _ -> {:error, :forbidden}
     end
+  end
+
+  defp authorize_send(user, conversation) do
+    if Conversations.sending_allowed?(user, conversation),
+      do: :ok,
+      else: {:error, :direct_messages_restricted}
   end
 
   @doc """

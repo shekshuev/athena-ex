@@ -11725,3 +11725,21 @@ msgstr "Не удалось удалить сообщение."
 
 msgid "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
 msgstr "Удалить сообщение? Файлы, загруженные в чат, тоже удалятся, если больше нигде не используются."
+
+msgid "Direct messages"
+msgstr "Личные сообщения"
+
+msgid "Everyone"
+msgstr "Всем"
+
+msgid "Within learning groups"
+msgstr "В рамках учебных групп"
+
+msgid "Between students and their instructors"
+msgstr "Между обучающимися и их преподавателями"
+
+msgid "Controls who can send direct messages. Participants can still read their message history."
+msgstr "Определяет, кто может отправлять личные сообщения. Участники могут читать историю переписки."
+
+msgid "Direct messaging is restricted by your institution."
+msgstr "Вуз ограничил отправку личных сообщений."

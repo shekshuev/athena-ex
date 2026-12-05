@@ -9,7 +9,14 @@ defmodule Athena.Messaging.Conversations do
   alias Athena.Repo
   alias Athena.Identity
   alias Athena.Learning
-  alias Athena.Messaging.{Conversation, ConversationParticipant, Message, MessageMention}
+
+  alias Athena.Messaging.{
+    Conversation,
+    ConversationParticipant,
+    DirectMessagePolicy,
+    Message,
+    MessageMention
+  }
 
   @doc """
   Lists all conversations the given account participates in, ordered by
@@ -64,24 +71,50 @@ defmodule Athena.Messaging.Conversations do
   `conversations.direct_key` unique index).
   """
   @spec find_or_create_direct_conversation(map(), String.t()) ::
-          {:ok, Conversation.t()} | {:error, :cannot_message_self | :not_found | :invalid}
+          {:ok, Conversation.t()}
+          | {:error, :cannot_message_self | :not_found | :invalid | :direct_messages_restricted}
   def find_or_create_direct_conversation(%{id: user_id}, user_id),
     do: {:error, :cannot_message_self}
 
   def find_or_create_direct_conversation(%{id: user_id}, other_account_id) do
-    case Identity.get_account(other_account_id) do
-      {:ok, %{status: :active}} ->
-        direct_key = build_direct_key(user_id, other_account_id)
+    with {:ok, other_account_id} <- normalize_recipient(user_id, other_account_id),
+         {:ok, %{status: :active}} <- Identity.get_account(other_account_id),
+         true <- DirectMessagePolicy.allowed?(user_id, other_account_id) do
+      direct_key = build_direct_key(user_id, other_account_id)
 
-        case get_direct_conversation(direct_key) do
-          nil -> insert_direct_conversation(direct_key, user_id, other_account_id)
-          conversation -> {:ok, conversation}
-        end
-
-      _ ->
-        {:error, :not_found}
+      case get_direct_conversation(direct_key) do
+        nil -> insert_direct_conversation(direct_key, user_id, other_account_id)
+        conversation -> {:ok, conversation}
+      end
+    else
+      false -> {:error, :direct_messages_restricted}
+      {:error, _} = error -> error
+      _ -> {:error, :not_found}
     end
   end
+
+  defp normalize_recipient(user_id, other_account_id) do
+    case Ecto.UUID.cast(other_account_id) do
+      {:ok, ^user_id} -> {:error, :cannot_message_self}
+      {:ok, _} = result -> result
+      :error -> {:error, :not_found}
+    end
+  end
+
+  @doc "Checks the current send policy for a participant."
+  def sending_allowed?(user, %{kind: :direct} = conversation) do
+    recipient =
+      from(cp in ConversationParticipant,
+        where: cp.conversation_id == ^conversation.id and cp.account_id != ^user.id,
+        select: cp.account_id,
+        limit: 1
+      )
+      |> Repo.one()
+
+    not is_nil(recipient) and DirectMessagePolicy.allowed?(user.id, recipient)
+  end
+
+  def sending_allowed?(_user, %{kind: :cohort}), do: true
 
   @doc """
   Returns the given user's `last_read_at` cursor for a conversation (`nil`

@@ -580,13 +580,16 @@ defmodule Athena.Learning.Cohorts do
   """
   @spec list_instructed_cohort_ids(String.t()) :: [String.t()]
   def list_instructed_cohort_ids(account_id) do
+    instructed_cohort_ids(account_id) |> Repo.all()
+  end
+
+  defp instructed_cohort_ids(account_id) do
     from(ci in CohortInstructor,
       join: i in Instructor,
       on: ci.instructor_id == i.id,
       where: i.owner_id == ^account_id,
       select: ci.cohort_id
     )
-    |> Repo.all()
   end
 
   @doc "Is `account_id` a listed instructor of `cohort_id`? Unscoped by ACL."
@@ -603,8 +606,38 @@ defmodule Athena.Learning.Cohorts do
   """
   @spec list_member_cohort_ids(String.t()) :: [String.t()]
   def list_member_cohort_ids(account_id) do
+    member_cohort_ids(account_id) |> Repo.all()
+  end
+
+  defp member_cohort_ids(account_id) do
     from(cm in CohortMembership, where: cm.account_id == ^account_id, select: cm.cohort_id)
-    |> Repo.all()
+  end
+
+  @doc "Query for accounts connected by a current cohort or team assignment."
+  def messaging_contact_ids(account_id, mode) when mode in [:learning, :instructors] do
+    member_cohorts = member_cohort_ids(account_id)
+    instructed_cohorts = instructed_cohort_ids(account_id)
+
+    instructors =
+      from(ci in CohortInstructor,
+        join: i in Instructor,
+        on: ci.instructor_id == i.id,
+        where: ci.cohort_id in subquery(member_cohorts),
+        select: %{account_id: i.owner_id}
+      )
+
+    student_cohorts =
+      if mode == :learning,
+        do: union(instructed_cohorts, ^member_cohorts),
+        else: instructed_cohorts
+
+    students =
+      from(m in CohortMembership,
+        where: m.cohort_id in subquery(student_cohorts),
+        select: %{account_id: m.account_id}
+      )
+
+    union(instructors, ^students)
   end
 
   @doc """
