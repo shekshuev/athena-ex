@@ -54,7 +54,7 @@ defmodule AthenaWeb.AccountLive.Profile do
   end
 
   @impl true
-  def mount(params, _session, socket) do
+  def mount(params, session, socket) do
     current_user = socket.assigns.current_user
     target_id = params["id"] || current_user.id
 
@@ -67,6 +67,7 @@ defmodule AthenaWeb.AccountLive.Profile do
         socket =
           socket
           |> assign(:target, target)
+          |> assign(:passkey_origin, session["passkey_origin"])
           |> assign(:own_profile?, own_profile?)
           |> assign(:instructor, Learning.get_instructor_by_account(target.id))
           |> assign(:profile_form, to_form(Profile.changeset(profile, %{}), as: "profile"))
@@ -592,6 +593,18 @@ defmodule AthenaWeb.AccountLive.Profile do
             </div>
           </.form>
         </div>
+      </div>
+
+      <div
+        :if={@tab == "profile" and @own_profile? and @passkey_origin}
+        id="manage-passkeys"
+        hidden
+        phx-hook="Passkey"
+        data-origin={@passkey_origin}
+      >
+        <.link href={~p"/me/passkeys"} class="link link-hover">
+          {gettext("Manage passkeys")}
+        </.link>
       </div>
 
       <%!-- Only accounts with a row in `instructors` have a post/bio to show. --%>

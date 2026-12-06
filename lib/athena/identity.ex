@@ -23,6 +23,25 @@ defmodule Athena.Identity do
     as: :redeem
 
   defdelegate recover_password(token, password), to: RecoveryCodes, as: :reset_password
+  defdelegate list_passkeys(user), to: Athena.Identity.Passkeys, as: :list
+
+  defdelegate start_passkey_registration(user, password, name, browser, ip, config),
+    to: Athena.Identity.Passkeys,
+    as: :start_registration
+
+  defdelegate finish_passkey_registration(user, browser, params),
+    to: Athena.Identity.Passkeys,
+    as: :finish_registration
+
+  defdelegate start_passkey_login(browser, ip, config),
+    to: Athena.Identity.Passkeys,
+    as: :start_login
+
+  defdelegate finish_passkey_login(browser, ip, params),
+    to: Athena.Identity.Passkeys,
+    as: :finish_login
+
+  defdelegate revoke_passkey(user, id), to: Athena.Identity.Passkeys, as: :revoke
   defdelegate review_admin_recovery(user, target_id), to: AdminRecoveryCodes, as: :review
 
   defdelegate issue_admin_recovery_code(user, target_id, operation),

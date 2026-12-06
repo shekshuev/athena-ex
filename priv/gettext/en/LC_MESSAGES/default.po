@@ -11550,3 +11550,42 @@ msgstr "On the recovery page, select Code from an administrator."
 
 msgid "Back to users"
 msgstr "Back to users"
+
+msgid "Passkeys"
+msgstr "Passkeys"
+
+msgid "Passkey registered."
+msgstr "Passkey registered."
+
+msgid "Passkey revoked."
+msgstr "Passkey revoked."
+
+msgid "Passkey verification failed."
+msgstr "Passkey verification failed."
+
+msgid "Revoke this passkey?"
+msgstr "Revoke this passkey?"
+
+msgid "A compatible platform authenticator is unavailable."
+msgstr "A compatible platform authenticator is unavailable."
+
+msgid "Add a passkey stored only on this computer."
+msgstr "Add a passkey stored only on this computer."
+
+msgid "Passkey name"
+msgstr "Passkey name"
+
+msgid "Add passkey"
+msgstr "Add passkey"
+
+msgid "Sign in with a passkey"
+msgstr "Sign in with a passkey"
+
+msgid "Manage passkeys"
+msgstr "Manage passkeys"
+
+msgid "Last used %{time}"
+msgstr "Last used %{time}"
+
+msgid "Never used"
+msgstr "Never used"

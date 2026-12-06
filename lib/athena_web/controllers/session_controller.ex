@@ -21,18 +21,9 @@ defmodule AthenaWeb.SessionController do
 
     case Identity.authenticate(login, password, remote_ip) do
       {:ok, account} ->
-        return_to = get_session(conn, :permalink_return_to) || "/dashboard"
-
-        conn =
-          if account.must_change_password,
-            do: conn,
-            else: delete_session(conn, :permalink_return_to)
+        {conn, return_to} = establish_session(conn, account)
 
         conn
-        |> configure_session(renew: true)
-        |> put_session(:account_id, account.id)
-        |> put_session(:account_session_version, account.session_version)
-        |> delete_session(:password_reset_token)
         |> put_flash(:info, gettext("Successfully logged in!"))
         |> redirect(to: return_to)
 
@@ -64,6 +55,26 @@ defmodule AthenaWeb.SessionController do
     conn
     |> put_flash(:error, gettext("Authentication failed."))
     |> redirect(to: "/auth/login")
+  end
+
+  @doc "Creates a browser session for an account whose credentials were verified."
+  def establish_session(conn, account) do
+    return_to = get_session(conn, :permalink_return_to) || "/dashboard"
+
+    conn =
+      if account.must_change_password,
+        do: conn,
+        else: delete_session(conn, :permalink_return_to)
+
+    conn =
+      conn
+      |> configure_session(renew: true)
+      |> put_session(:account_id, account.id)
+      |> put_session(:account_session_version, account.session_version)
+      |> delete_session(:password_reset_token)
+      |> delete_session(:passkey_browser)
+
+    {conn, return_to}
   end
 
   @doc """

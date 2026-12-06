@@ -6,6 +6,11 @@ defmodule AthenaWeb.LoginClientIP do
   @spec resolve(Plug.Conn.t()) :: :inet.ip_address()
   def resolve(conn), do: resolve(conn, Application.get_env(:athena, :login_trusted_proxies, []))
 
+  def trusted_proxy?(conn) do
+    proxies = Application.get_env(:athena, :login_trusted_proxies, [])
+    normalize(conn.remote_ip) in Enum.map(proxies, &normalize/1)
+  end
+
   @spec resolve(Plug.Conn.t(), [:inet.ip_address()]) :: :inet.ip_address()
   def resolve(conn, trusted_proxies) do
     peer = normalize(conn.remote_ip)

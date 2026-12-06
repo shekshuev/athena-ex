@@ -11879,3 +11879,42 @@ msgstr "На странице восстановления выберите «К
 
 msgid "Back to users"
 msgstr "Вернуться к списку пользователей"
+
+msgid "Passkeys"
+msgstr "Ключи доступа"
+
+msgid "Passkey registered."
+msgstr "Ключ доступа добавлен."
+
+msgid "Passkey revoked."
+msgstr "Ключ доступа отозван."
+
+msgid "Passkey verification failed."
+msgstr "Не удалось проверить ключ доступа."
+
+msgid "Revoke this passkey?"
+msgstr "Отозвать этот ключ доступа?"
+
+msgid "A compatible platform authenticator is unavailable."
+msgstr "На этом компьютере недоступен совместимый встроенный аутентификатор."
+
+msgid "Add a passkey stored only on this computer."
+msgstr "Добавьте ключ доступа, который будет храниться только на этом компьютере."
+
+msgid "Passkey name"
+msgstr "Название ключа"
+
+msgid "Add passkey"
+msgstr "Добавить ключ"
+
+msgid "Sign in with a passkey"
+msgstr "Войти с ключом доступа"
+
+msgid "Manage passkeys"
+msgstr "Управление ключами доступа"
+
+msgid "Last used %{time}"
+msgstr "Последний вход %{time}"
+
+msgid "Never used"
+msgstr "Входов ещё не было"

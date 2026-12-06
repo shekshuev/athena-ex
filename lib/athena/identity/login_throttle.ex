@@ -23,6 +23,10 @@ defmodule Athena.Identity.LoginThrottle do
     reserve_for({:recovery_code, method}, login, ip, System.monotonic_time(:millisecond))
   end
 
+  def reserve_passkey(operation, key, ip) do
+    reserve_for({:passkey, operation}, key, ip, System.monotonic_time(:millisecond))
+  end
+
   defp reserve_for(method, login, ip, now) do
     login_key = {method, :login, :crypto.hash(:sha256, login)}
     ip_key = {method, :ip, ip}

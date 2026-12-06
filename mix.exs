@@ -97,6 +97,7 @@ defmodule Athena.MixProject do
       {:oban, "~> 2.20"},
       {:tz, "~> 0.28"},
       {:argon2_elixir, "~> 4.0"},
+      {:wax_, "~> 0.7.0"},
       {:flop, "~> 0.25.0"},
       {:ex_machina, "~> 2.7.0", only: :test},
       {:cachex, "~> 4.1"},

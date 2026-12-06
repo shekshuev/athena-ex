@@ -11828,3 +11828,42 @@ msgstr ""
 
 msgid "Back to users"
 msgstr ""
+
+msgid "Passkeys"
+msgstr ""
+
+msgid "Passkey registered."
+msgstr ""
+
+msgid "Passkey revoked."
+msgstr ""
+
+msgid "Passkey verification failed."
+msgstr ""
+
+msgid "Revoke this passkey?"
+msgstr ""
+
+msgid "A compatible platform authenticator is unavailable."
+msgstr ""
+
+msgid "Add a passkey stored only on this computer."
+msgstr ""
+
+msgid "Passkey name"
+msgstr ""
+
+msgid "Add passkey"
+msgstr ""
+
+msgid "Sign in with a passkey"
+msgstr ""
+
+msgid "Manage passkeys"
+msgstr ""
+
+msgid "Last used %{time}"
+msgstr ""
+
+msgid "Never used"
+msgstr ""

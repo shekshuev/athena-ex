@@ -1,0 +1,66 @@
+<div class="mx-auto w-full max-w-xl p-4 sm:p-8">
+  <div class="card bg-base-100 border border-base-300 rounded-sm">
+    <div class="card-body gap-5">
+      <h1 class="text-xl font-display font-bold">{gettext("Passkeys")}</h1>
+      <ul :if={@passkeys != []} id="account-passkeys" class="divide-y divide-base-300">
+        <li :for={key <- @passkeys} class="flex items-center justify-between gap-4 py-2">
+          <div class="min-w-0">
+            <p class="break-all">{key.name}</p>
+            <p class="text-sm text-base-content/70">
+              {if key.last_used_at,
+                do:
+                  gettext("Last used %{time}",
+                    time: TimeZones.format(key.last_used_at, "%d.%m.%Y %H:%M")
+                  ),
+                else: gettext("Never used")}
+            </p>
+          </div>
+          <.link
+            href={~p"/me/passkeys/#{key.id}/revoke"}
+            method="post"
+            data-confirm={gettext("Revoke this passkey?")}
+            class="btn btn-ghost btn-sm text-error"
+          >
+            {gettext("Revoke")}
+          </.link>
+        </li>
+      </ul>
+
+      <.form
+        for={@form}
+        id="passkey-registration"
+        action={~p"/me/passkeys/options"}
+        class="grid gap-3"
+        data-passkey-static
+        data-origin={@origin}
+        data-options={~p"/me/passkeys/options"}
+        data-finish={~p"/me/passkeys"}
+        data-mode="register"
+        data-error={gettext("Passkey verification failed.")}
+        data-unavailable={gettext("A compatible platform authenticator is unavailable.")}
+      >
+        <p class="text-sm text-base-content/70">
+          {gettext("Add a passkey stored only on this computer.")}
+        </p>
+        <.input
+          type="text"
+          field={@form[:name]}
+          label={gettext("Passkey name")}
+          maxlength="80"
+          required
+        />
+        <.input
+          type="password"
+          field={@form[:password]}
+          label={gettext("Current Password")}
+          autocomplete="current-password"
+          required
+        />
+        <.button variant="primary" type="submit" disabled>{gettext("Add passkey")}</.button>
+        <p role="status" data-passkey-status class="text-sm text-base-content/70"></p>
+      </.form>
+
+      <.link href={~p"/me"} class="link link-hover text-sm">{gettext("Back to profile")}</.link>
+    </div>
+  </div>
+</div>

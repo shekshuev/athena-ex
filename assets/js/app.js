@@ -1,4 +1,5 @@
 import { codeEditorLanguage, updateCodeEditorLanguage } from "./code_editor_languages";
+import { Passkey } from "./passkey";
 import { Compartment, EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { Editor, Extension } from "@tiptap/core";
@@ -1617,7 +1618,7 @@ const liveSocket = new LiveSocket("/live", Socket, {
   uploaders: Uploaders,
   longPollFallbackMs: 2500,
   params: { _csrf_token: csrfToken, timezone: browserTimezone },
-  hooks: { ...colocatedHooks, ...Hooks },
+  hooks: { ...colocatedHooks, ...Hooks, Passkey },
   metadata: {
     click: (_event, element) => ({
       draft_revision: element.closest("[data-draft-revision]")?.dataset.draftRevision,
