@@ -36,6 +36,7 @@ defmodule Athena.Identity.Account do
     # Virtual field for password validation, not persisted to the database
     field :password, :string, virtual: true
     field :must_change_password, :boolean, default: false
+    field :session_version, :integer, default: 0
     field :failed_login_attempts, :integer, default: 0
     field :last_failed_at, :utc_datetime
     # When a `:temporary_blocked` status expires; nil for every other status.
@@ -110,13 +111,8 @@ defmodule Athena.Identity.Account do
   @spec temporary_block_seconds() :: pos_integer()
   def temporary_block_seconds, do: 30 * 60
 
-  # Keeps `blocked_until` consistent with a status change made through any
-  # path (the login lockout, the admin form, the unblock sweeper):
-  #   * entering `:temporary_blocked` starts the standard window, so a block
-  #     set by hand also lifts itself;
-  #   * leaving it clears the expiry;
-  #   * becoming `:active` also forgets past failed logins, otherwise the
-  #     next typo would re-block an account an admin just released.
+  # A temporary block set by an administrator expires automatically.
+  # Activating an account also clears any legacy authentication counters.
   @doc false
   defp put_block_window(changeset) do
     case get_change(changeset, :status) do

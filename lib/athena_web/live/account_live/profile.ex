@@ -54,7 +54,7 @@ defmodule AthenaWeb.AccountLive.Profile do
   end
 
   @impl true
-  def mount(params, _session, socket) do
+  def mount(params, session, socket) do
     current_user = socket.assigns.current_user
     target_id = params["id"] || current_user.id
 
@@ -67,9 +67,11 @@ defmodule AthenaWeb.AccountLive.Profile do
         socket =
           socket
           |> assign(:target, target)
+          |> assign(:passkey_origin, session["passkey_origin"])
           |> assign(:own_profile?, own_profile?)
           |> assign(:instructor, Learning.get_instructor_by_account(target.id))
           |> assign(:profile_form, to_form(Profile.changeset(profile, %{}), as: "profile"))
+          |> assign(:recovery_form, to_form(%{}, as: :recovery))
           |> assign(
             :password_form,
             to_form(PasswordForm.changeset(%PasswordForm{}, %{}), as: "password")
@@ -558,6 +560,51 @@ defmodule AthenaWeb.AccountLive.Profile do
             </.form>
           </div>
         </div>
+      </div>
+
+      <div
+        :if={@tab == "profile" and @own_profile? and not Identity.can?(@current_user, "admin")}
+        class="card bg-base-100 border border-base-300 rounded-sm"
+      >
+        <div class="card-body">
+          <h2 class="font-display font-black uppercase text-sm text-base-content/70">
+            {gettext("Recovery codes")}
+          </h2>
+          <p class="text-sm text-base-content/70">
+            {gettext(
+              "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+            )}
+          </p>
+          <.form
+            for={@recovery_form}
+            id="issue-recovery-codes-form"
+            action={~p"/me/recovery-codes"}
+            class="space-y-4"
+          >
+            <.input
+              field={@recovery_form[:current_password]}
+              type="password"
+              label={gettext("Current Password")}
+              autocomplete="current-password"
+              required
+            />
+            <div class="flex justify-end">
+              <.button type="submit" variant="primary">{gettext("Generate recovery codes")}</.button>
+            </div>
+          </.form>
+        </div>
+      </div>
+
+      <div
+        :if={@tab == "profile" and @own_profile? and @passkey_origin}
+        id="manage-passkeys"
+        hidden
+        phx-hook="Passkey"
+        data-origin={@passkey_origin}
+      >
+        <.link href={~p"/me/passkeys"} class="link link-hover">
+          {gettext("Manage passkeys")}
+        </.link>
       </div>
 
       <%!-- Only accounts with a row in `instructors` have a post/bio to show. --%>

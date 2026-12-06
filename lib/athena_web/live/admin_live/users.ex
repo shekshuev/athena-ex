@@ -34,6 +34,7 @@ defmodule AthenaWeb.AdminLive.Users do
      socket
      |> assign(account_to_delete: nil)
      |> assign(account_to_purge: nil)
+     |> assign(recovery_review: nil)
      |> assign(cohort_options: cohort_options)
      |> stream(:accounts, [])}
   end
@@ -124,6 +125,26 @@ defmodule AthenaWeb.AdminLive.Users do
       |> push_patch(to: ~p"/admin/users")
     end
   end
+
+  defp apply_action(socket, :recovery, %{"id" => id}) do
+    case Identity.review_admin_recovery(socket.assigns.current_user, id) do
+      {:ok, review} ->
+        assign(socket,
+          page_title: gettext("Generate recovery code"),
+          account: nil,
+          recovery_review: review,
+          recovery_form: to_form(recovery_params(review.operation), as: :admin_recovery)
+        )
+
+      {:error, :forbidden} ->
+        socket
+        |> put_flash(:error, gettext("You cannot issue a recovery code for this account."))
+        |> push_patch(to: ~p"/admin/users")
+    end
+  end
+
+  defp recovery_params({:approve, id}), do: %{"operation" => "approve", "request_id" => id}
+  defp recovery_params(operation), do: %{"operation" => Atom.to_string(operation)}
 
   @doc """
   Handles UI events such as filtering and user deletion confirmations.
@@ -362,6 +383,31 @@ defmodule AthenaWeb.AdminLive.Users do
               label={gettext("Delete")}
               variant="danger"
             />
+            <div :if={Identity.can?(@current_user, "admin") and acc.id != @current_user.id}>
+              <button
+                type="button"
+                popovertarget={"user-actions-#{acc.id}"}
+                style={"anchor-name: --user-actions-#{acc.id};"}
+                class="btn btn-ghost btn-sm btn-square"
+                aria-label={gettext("User actions")}
+              >
+                <.icon name="hero-ellipsis-horizontal" class="size-5" />
+              </button>
+              <ul
+                popover
+                id={"user-actions-#{acc.id}"}
+                style={"position-anchor: --user-actions-#{acc.id}; position-area: bottom span-left; inset: auto; position-try-fallbacks: flip-block;"}
+                class="menu bg-base-100 rounded-sm border border-base-300 shadow-lg p-2"
+              >
+                <li>
+                  <.link navigate={
+                    ~p"/admin/users/#{acc.id}/recovery-code?#{build_query_params(assigns, %{})}"
+                  }>
+                    {gettext("Generate recovery code")}
+                  </.link>
+                </li>
+              </ul>
+            </div>
           </div>
         </:action>
       </.table>
@@ -392,6 +438,55 @@ defmodule AthenaWeb.AdminLive.Users do
           current_user={@current_user}
           patch={~p"/admin/users?#{build_query_params(assigns, %{})}"}
         />
+      </.slide_over>
+
+      <.slide_over
+        id="admin-recovery-slideover"
+        show={@live_action == :recovery and not is_nil(@recovery_review)}
+        title={gettext("Generate recovery code")}
+        on_close={JS.patch(~p"/admin/users?#{build_query_params(assigns, %{})}")}
+      >
+        <div :if={@live_action == :recovery and @recovery_review} class="space-y-4">
+          <p class="font-bold">{@recovery_review.target.login}</p>
+          <p :if={@recovery_review.operation == :pending}>
+            {gettext("Another administrator must approve this request within 15 minutes.")}
+          </p>
+          <.form
+            :if={@recovery_review.operation != :pending}
+            for={@recovery_form}
+            id="admin-recovery-form"
+            action={~p"/admin/users/#{@recovery_review.target.id}/recovery-code"}
+            class="space-y-4"
+          >
+            <input
+              type="hidden"
+              name={@recovery_form[:operation].name}
+              value={@recovery_form[:operation].value}
+            />
+            <input
+              :if={@recovery_form[:request_id].value}
+              type="hidden"
+              name={@recovery_form[:request_id].name}
+              value={@recovery_form[:request_id].value}
+            />
+            <p :if={@recovery_review.operation == :request}>
+              {gettext("Recovery for this account requires approval from another administrator.")}
+            </p>
+            <label class="flex items-start gap-2">
+              <input
+                type="checkbox"
+                name={@recovery_form[:confirmed].name}
+                value="yes"
+                required
+                class="checkbox checkbox-sm"
+              />
+              {gettext("I verified the user's identity in person.")}
+            </label>
+            <.button type="submit" variant="primary">
+              {recovery_action_label(@recovery_review.operation)}
+            </.button>
+          </.form>
+        </div>
       </.slide_over>
 
       <.modal
@@ -430,6 +525,10 @@ defmodule AthenaWeb.AdminLive.Users do
   defp account_status_tone(:active), do: "success"
   defp account_status_tone(:blocked), do: "error"
   defp account_status_tone(:temporary_blocked), do: "warning"
+
+  defp recovery_action_label(:issue), do: gettext("Generate recovery code")
+  defp recovery_action_label(:request), do: gettext("Request recovery")
+  defp recovery_action_label({:approve, _id}), do: gettext("Approve and generate code")
 
   @doc false
   defp build_query_params(assigns, overrides) do

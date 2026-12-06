@@ -11454,3 +11454,138 @@ msgstr "You do not have permission to change these chat settings."
 
 msgid "You can read messages in this chat. Sending is restricted by its settings."
 msgstr "You can read messages in this chat. Sending is restricted by its settings."
+
+msgid "Too many login attempts. Try again in %{seconds} s."
+msgstr "Too many login attempts. Try again in %{seconds} s."
+
+msgid "Recover access"
+msgstr "Recover access"
+
+msgid "Recovery code"
+msgstr "Recovery code"
+
+msgid "Recovery codes"
+msgstr "Recovery codes"
+
+msgid "Generate recovery codes"
+msgstr "Generate recovery codes"
+
+msgid "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+msgstr "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+
+msgid "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+msgstr "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+
+msgid "Could not generate recovery codes. Check your password."
+msgstr "Could not generate recovery codes. Check your password."
+
+msgid "Password updated. Sign in with your new password."
+msgstr "Password updated. Sign in with your new password."
+
+msgid "Passwords do not match."
+msgstr "Passwords do not match."
+
+msgid "The new password does not meet the requirements."
+msgstr "The new password does not meet the requirements."
+
+msgid "The recovery code or password reset session is invalid."
+msgstr "The recovery code or password reset session is invalid."
+
+msgid "Set a new password"
+msgstr "Set a new password"
+
+msgid "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+msgstr "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+
+msgid "Back to profile"
+msgstr "Back to profile"
+
+msgid "Back to login"
+msgstr "Back to login"
+
+msgid "The recovery request changed or expired. Review it again."
+msgstr "The recovery request changed or expired. Review it again."
+
+msgid "You cannot issue a recovery code for this account."
+msgstr "You cannot issue a recovery code for this account."
+
+msgid "Confirm the user's identity before proceeding."
+msgstr "Confirm the user's identity before proceeding."
+
+msgid "Code type"
+msgstr "Code type"
+
+msgid "Personal recovery code"
+msgstr "Personal recovery code"
+
+msgid "Code from an administrator"
+msgstr "Code from an administrator"
+
+msgid "Generate recovery code"
+msgstr "Generate recovery code"
+
+msgid "User actions"
+msgstr "User actions"
+
+msgid "Another administrator must approve this request within 15 minutes."
+msgstr "Another administrator must approve this request within 15 minutes."
+
+msgid "Recovery for this account requires approval from another administrator."
+msgstr "Recovery for this account requires approval from another administrator."
+
+msgid "I verified the user's identity in person."
+msgstr "I verified the user's identity in person."
+
+msgid "Request recovery"
+msgstr "Request recovery"
+
+msgid "Approve and generate code"
+msgstr "Approve and generate code"
+
+msgid "Give this code to %{login} in person. It is shown only once and expires in 15 minutes."
+msgstr "Give this code to %{login} in person. It is shown only once and expires in 15 minutes."
+
+msgid "On the recovery page, select Code from an administrator."
+msgstr "On the recovery page, select Code from an administrator."
+
+msgid "Back to users"
+msgstr "Back to users"
+
+msgid "Passkeys"
+msgstr "Passkeys"
+
+msgid "Passkey registered."
+msgstr "Passkey registered."
+
+msgid "Passkey revoked."
+msgstr "Passkey revoked."
+
+msgid "Passkey verification failed."
+msgstr "Passkey verification failed."
+
+msgid "Revoke this passkey?"
+msgstr "Revoke this passkey?"
+
+msgid "A compatible platform authenticator is unavailable."
+msgstr "A compatible platform authenticator is unavailable."
+
+msgid "Add a passkey stored only on this computer."
+msgstr "Add a passkey stored only on this computer."
+
+msgid "Passkey name"
+msgstr "Passkey name"
+
+msgid "Add passkey"
+msgstr "Add passkey"
+
+msgid "Sign in with a passkey"
+msgstr "Sign in with a passkey"
+
+msgid "Manage passkeys"
+msgstr "Manage passkeys"
+
+msgid "Last used %{time}"
+msgstr "Last used %{time}"
+
+msgid "Never used"
+msgstr "Never used"

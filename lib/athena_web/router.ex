@@ -32,6 +32,18 @@ defmodule AthenaWeb.Router do
     get "/locale/:locale", LocaleController, :set
     post "/auth/log_in", SessionController, :create
     delete "/auth/log_out", SessionController, :delete
+    get "/auth/recovery", RecoveryController, :new
+    post "/auth/recovery", RecoveryController, :redeem
+    get "/auth/recovery/password", RecoveryController, :edit
+    post "/auth/recovery/password", RecoveryController, :update
+    post "/me/recovery-codes", RecoveryController, :issue
+    post "/admin/users/:id/recovery-code", RecoveryController, :issue_admin
+    post "/auth/passkey/options", PasskeyController, :login_options
+    post "/auth/passkey", PasskeyController, :login
+    get "/me/passkeys", PasskeyController, :index
+    post "/me/passkeys/options", PasskeyController, :registration_options
+    post "/me/passkeys", PasskeyController, :register
+    post "/me/passkeys/:id/revoke", PasskeyController, :revoke
   end
 
   scope "/media", AthenaWeb do
@@ -56,6 +68,7 @@ defmodule AthenaWeb.Router do
   end
 
   live_session :public,
+    session: {AthenaWeb.PasskeyOrigin, :live_session, []},
     layout: {AthenaWeb.Layouts, :app},
     on_mount: [{AthenaWeb.Hooks.Timezone, :default}, {AthenaWeb.Hooks.Auth, :default}] do
     scope "/auth", AthenaWeb do
@@ -78,6 +91,7 @@ defmodule AthenaWeb.Router do
   end
 
   live_session :authenticated,
+    session: {AthenaWeb.PasskeyOrigin, :live_session, []},
     layout: {AthenaWeb.Layouts, :dashboard},
     on_mount: [
       {AthenaWeb.Hooks.Timezone, :default},
@@ -201,6 +215,7 @@ defmodule AthenaWeb.Router do
         live "/users", Users, :index
         live "/users/new", Users, :new
         live "/users/:id/edit", Users, :edit
+        live "/users/:id/recovery-code", Users, :recovery
         live "/roles", Roles, :index
         live "/roles/new", Roles, :new
         live "/roles/:id/edit", Roles, :edit

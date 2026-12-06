@@ -1,0 +1,37 @@
+<div class="mx-auto my-auto w-full max-w-md p-4">
+  <div class="card bg-base-100 border border-base-300 rounded-sm">
+    <div class="card-body gap-4">
+      <h1 class="text-xl font-display font-bold">{gettext("Recover access")}</h1>
+      <.form for={@form} id="recovery-code-form" action={~p"/auth/recovery"} class="grid gap-3">
+        <.input
+          field={@form[:method]}
+          type="select"
+          label={gettext("Code type")}
+          options={[
+            {gettext("Personal recovery code"), "personal"},
+            {gettext("Code from an administrator"), "admin"}
+          ]}
+        />
+        <.input
+          field={@form[:login]}
+          type="text"
+          label={gettext("Login")}
+          autocomplete="username"
+          required
+        />
+        <.input
+          field={@form[:recovery_code]}
+          type="text"
+          label={gettext("Recovery code")}
+          autocomplete="off"
+          spellcheck="false"
+          required
+        />
+        <.button type="submit" variant="primary">{gettext("Continue")}</.button>
+      </.form>
+      <.link href={~p"/auth/login"} class="link link-hover text-sm">
+        {gettext("Back to login")}
+      </.link>
+    </div>
+  </div>
+</div>

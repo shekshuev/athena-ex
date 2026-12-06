@@ -63,6 +63,8 @@ config :logger, :default_formatter,
 # just ["password"], which is not enough once tracing runs in production.
 config :phoenix, :filter_parameters, [
   "password",
+  "recovery_code",
+  "credential",
   "token",
   "secret",
   "api_key",
@@ -73,6 +75,8 @@ config :phoenix, :filter_parameters, [
 
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
+
+config :wax_, update_metadata: false
 
 config :flop, repo: Athena.Repo
 

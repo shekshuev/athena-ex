@@ -61,6 +61,8 @@ defmodule Athena.Application do
         background_listeners() ++
         [
           Supervisor.child_spec({Cachex, name: :account_cache}, id: :account_cache),
+          Athena.Identity.LoginThrottle,
+          Athena.Identity.Passkeys,
           Supervisor.child_spec({Cachex, name: :draft_cache}, id: :draft_cache),
           Athena.Engagement.DashboardCache,
           Athena.Learning.LeaderboardCache,

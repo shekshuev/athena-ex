@@ -3,18 +3,50 @@ defmodule Athena.Identity do
   Public API for Identity module
   """
 
-  alias Athena.Identity.{Accounts, Roles, Account, Acl}
+  alias Athena.Identity.{Accounts, Roles, Account, Acl, AdminRecoveryCodes, RecoveryCodes}
 
   defdelegate audit_storage_links(), to: Athena.Identity.Profiles
 
   defdelegate list_accounts(user, params \\ %{}, opts \\ []), to: Accounts
   defdelegate get_account(id, opts \\ []), to: Accounts
+  defdelegate get_session_account(id, version, opts), to: Accounts
   defdelegate get_account_by_login(login), to: Accounts
-  defdelegate authenticate(login, password), to: Accounts
+  defdelegate authenticate(login, password, remote_ip \\ nil), to: Accounts
   defdelegate unblock_expired_accounts(), to: Accounts
   defdelegate register_admin_user(user, account_attrs, profile_attrs), to: Accounts
   defdelegate update_admin_user(user, account, account_attrs, profile_attrs), to: Accounts
   defdelegate clear_cache(), to: Accounts
+  defdelegate issue_recovery_codes(user, password, ip), to: RecoveryCodes, as: :issue
+
+  defdelegate redeem_recovery_code(login, recovery_code, ip, method \\ :personal),
+    to: RecoveryCodes,
+    as: :redeem
+
+  defdelegate recover_password(token, password), to: RecoveryCodes, as: :reset_password
+  defdelegate list_passkeys(user), to: Athena.Identity.Passkeys, as: :list
+
+  defdelegate start_passkey_registration(user, password, name, browser, ip, config),
+    to: Athena.Identity.Passkeys,
+    as: :start_registration
+
+  defdelegate finish_passkey_registration(user, browser, params),
+    to: Athena.Identity.Passkeys,
+    as: :finish_registration
+
+  defdelegate start_passkey_login(browser, ip, config),
+    to: Athena.Identity.Passkeys,
+    as: :start_login
+
+  defdelegate finish_passkey_login(browser, ip, params),
+    to: Athena.Identity.Passkeys,
+    as: :finish_login
+
+  defdelegate revoke_passkey(user, id), to: Athena.Identity.Passkeys, as: :revoke
+  defdelegate review_admin_recovery(user, target_id), to: AdminRecoveryCodes, as: :review
+
+  defdelegate issue_admin_recovery_code(user, target_id, operation),
+    to: AdminRecoveryCodes,
+    as: :issue
 
   def soft_delete_account(account) do
     Accounts.soft_delete_account(account)

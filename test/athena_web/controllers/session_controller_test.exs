@@ -82,6 +82,21 @@ defmodule AthenaWeb.SessionControllerTest do
     assert redirected_to(conn) == "/dashboard"
   end
 
+  test "a delayed password login tells the browser when to retry", %{conn: conn} do
+    login = Ecto.UUID.generate()
+
+    for _ <- 1..3 do
+      result = post(conn, ~p"/auth/log_in", user: %{login: login, password: "WrongPassword123!"})
+      assert get_resp_header(result, "retry-after") == []
+    end
+
+    result = post(conn, ~p"/auth/log_in", user: %{login: login, password: "WrongPassword123!"})
+    assert redirected_to(result) == "/auth/login"
+    assert [seconds] = get_resp_header(result, "retry-after")
+    assert String.to_integer(seconds) in 1..2
+    refute get_session(result, :account_id)
+  end
+
   test "preserves the permalink through a required password change", %{conn: conn} do
     account = insert(:account, must_change_password: true)
     course = insert(:course, owner_id: account.id)

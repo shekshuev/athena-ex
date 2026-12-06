@@ -1,0 +1,18 @@
+<div class="mx-auto my-auto w-full max-w-lg p-4">
+  <div class="card bg-base-100 border border-base-300 rounded-sm">
+    <div class="card-body gap-4">
+      <h1 class="text-xl font-display font-bold">{gettext("Recovery codes")}</h1>
+      <p class="text-sm text-base-content/70">
+        {gettext(
+          "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+        )}
+      </p>
+      <ul id="issued-recovery-codes" class="grid gap-2 sm:grid-cols-2">
+        <li :for={code <- @codes} class="rounded-sm bg-base-200 p-2 text-center font-mono">
+          {code}
+        </li>
+      </ul>
+      <.link href={~p"/me"} class="link link-hover text-sm">{gettext("Back to profile")}</.link>
+    </div>
+  </div>
+</div>

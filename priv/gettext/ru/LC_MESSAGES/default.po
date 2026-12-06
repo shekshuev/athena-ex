@@ -11783,3 +11783,138 @@ msgstr "У вас нет прав на изменение настроек эт�
 
 msgid "You can read messages in this chat. Sending is restricted by its settings."
 msgstr "Сообщения в этом чате доступны для чтения. Отправка ограничена настройками чата."
+
+msgid "Too many login attempts. Try again in %{seconds} s."
+msgstr "Слишком много попыток входа. Повторите попытку через %{seconds} с."
+
+msgid "Recover access"
+msgstr "Восстановить доступ"
+
+msgid "Recovery code"
+msgstr "Код восстановления"
+
+msgid "Recovery codes"
+msgstr "Коды восстановления"
+
+msgid "Generate recovery codes"
+msgstr "Сгенерировать коды восстановления"
+
+msgid "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+msgstr "С помощью кода восстановления можно сбросить пароль. Выпуск новых кодов отзывает предыдущий набор."
+
+msgid "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+msgstr "Запишите эти коды и храните их в надёжном месте. Они показываются один раз. Каждый код можно использовать только один раз."
+
+msgid "Could not generate recovery codes. Check your password."
+msgstr "Не удалось создать коды восстановления. Проверьте пароль."
+
+msgid "Password updated. Sign in with your new password."
+msgstr "Пароль обновлён. Войдите с новым паролем."
+
+msgid "Passwords do not match."
+msgstr "Пароли не совпадают."
+
+msgid "The new password does not meet the requirements."
+msgstr "Новый пароль не соответствует требованиям."
+
+msgid "The recovery code or password reset session is invalid."
+msgstr "Код восстановления недействителен или срок смены пароля истёк."
+
+msgid "Set a new password"
+msgstr "Установите новый пароль"
+
+msgid "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+msgstr "Используйте не менее 8 символов, включая заглавную и строчную буквы, цифру и специальный символ."
+
+msgid "Back to profile"
+msgstr "Вернуться в профиль"
+
+msgid "Back to login"
+msgstr "Вернуться ко входу"
+
+msgid "The recovery request changed or expired. Review it again."
+msgstr "Запрос на восстановление изменился или истёк. Откройте его снова."
+
+msgid "You cannot issue a recovery code for this account."
+msgstr "Вы не можете выдать код восстановления для этой учётной записи."
+
+msgid "Confirm the user's identity before proceeding."
+msgstr "Подтвердите личность пользователя, чтобы продолжить."
+
+msgid "Code type"
+msgstr "Тип кода"
+
+msgid "Personal recovery code"
+msgstr "Личный код восстановления"
+
+msgid "Code from an administrator"
+msgstr "Код от администратора"
+
+msgid "Generate recovery code"
+msgstr "Сгенерировать код восстановления"
+
+msgid "User actions"
+msgstr "Действия с пользователем"
+
+msgid "Another administrator must approve this request within 15 minutes."
+msgstr "Другой администратор должен подтвердить запрос в течение 15 минут."
+
+msgid "Recovery for this account requires approval from another administrator."
+msgstr "Для восстановления этой учётной записи нужно подтверждение другого администратора."
+
+msgid "I verified the user's identity in person."
+msgstr "Я проверил личность пользователя при личной встрече."
+
+msgid "Request recovery"
+msgstr "Запросить восстановление"
+
+msgid "Approve and generate code"
+msgstr "Подтвердить и сгенерировать код"
+
+msgid "Give this code to %{login} in person. It is shown only once and expires in 15 minutes."
+msgstr "Передайте этот код пользователю %{login} лично. Код показывается один раз и действует 15 минут."
+
+msgid "On the recovery page, select Code from an administrator."
+msgstr "На странице восстановления выберите «Код от администратора»."
+
+msgid "Back to users"
+msgstr "Вернуться к списку пользователей"
+
+msgid "Passkeys"
+msgstr "Ключи доступа"
+
+msgid "Passkey registered."
+msgstr "Ключ доступа добавлен."
+
+msgid "Passkey revoked."
+msgstr "Ключ доступа отозван."
+
+msgid "Passkey verification failed."
+msgstr "Не удалось проверить ключ доступа."
+
+msgid "Revoke this passkey?"
+msgstr "Отозвать этот ключ доступа?"
+
+msgid "A compatible platform authenticator is unavailable."
+msgstr "На этом компьютере недоступен совместимый встроенный аутентификатор."
+
+msgid "Add a passkey stored only on this computer."
+msgstr "Добавьте ключ доступа, который будет храниться только на этом компьютере."
+
+msgid "Passkey name"
+msgstr "Название ключа"
+
+msgid "Add passkey"
+msgstr "Добавить ключ"
+
+msgid "Sign in with a passkey"
+msgstr "Войти с ключом доступа"
+
+msgid "Manage passkeys"
+msgstr "Управление ключами доступа"
+
+msgid "Last used %{time}"
+msgstr "Последний вход %{time}"
+
+msgid "Never used"
+msgstr "Входов ещё не было"

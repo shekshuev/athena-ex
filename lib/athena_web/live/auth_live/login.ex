@@ -60,7 +60,7 @@ defmodule AthenaWeb.AuthLive.Login do
     end
   end
 
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
     if socket.assigns[:current_user] do
       {:ok, redirect(socket, to: "/dashboard")}
     else
@@ -68,6 +68,7 @@ defmodule AthenaWeb.AuthLive.Login do
 
       {:ok,
        assign(socket,
+         passkey_origin: session["passkey_origin"],
          form: to_form(changeset, as: "user"),
          error_message: nil,
          trigger_action: false
@@ -164,6 +165,26 @@ defmodule AthenaWeb.AuthLive.Login do
               <.icon name="hero-arrow-right-end-on-rectangle" class="size-5" />
             </button>
           </.form>
+
+          <form
+            :if={@passkey_origin}
+            id="passkey-login"
+            hidden
+            phx-hook="Passkey"
+            data-origin={@passkey_origin}
+            data-options={~p"/auth/passkey/options"}
+            data-finish={~p"/auth/passkey"}
+            data-error={gettext("Passkey verification failed.")}
+          >
+            <.button type="submit" variant="ghost" class="w-full" disabled>
+              {gettext("Sign in with a passkey")}
+            </.button>
+            <p role="status" data-passkey-status class="text-sm text-base-content/70"></p>
+          </form>
+
+          <.link href={~p"/auth/recovery"} class="link link-hover text-center text-sm">
+            {gettext("Recover access")}
+          </.link>
         </div>
       </div>
     </div>

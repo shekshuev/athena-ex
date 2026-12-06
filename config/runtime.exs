@@ -1,5 +1,37 @@
 import Config
 
+login_trusted_proxies =
+  System.get_env("LOGIN_TRUSTED_PROXIES", "")
+  |> String.split(",", trim: true)
+  |> Enum.map(fn address ->
+    case :inet.parse_address(String.to_charlist(String.trim(address))) do
+      {:ok, ip} -> ip
+      {:error, _} -> raise "LOGIN_TRUSTED_PROXIES must contain comma-separated IP addresses"
+    end
+  end)
+
+config :athena, :login_trusted_proxies, login_trusted_proxies
+
+case System.get_env("PASSKEY_ORIGIN", "") do
+  "" ->
+    :ok
+
+  value ->
+    uri = URI.parse(value)
+
+    unless uri.scheme == "https" and is_binary(uri.host) and uri.host != "" and
+             uri.host == String.downcase(uri.host) and uri.port in 1..65_535 and
+             uri.path in [nil, "/"] and is_nil(uri.userinfo) and is_nil(uri.query) and
+             is_nil(uri.fragment) do
+      raise "PASSKEY_ORIGIN must be an HTTPS origin with a lowercase DNS hostname"
+    end
+
+    config :athena, :passkey,
+      origin: URI.to_string(%{uri | path: nil}),
+      rp_id: uri.host,
+      port: uri.port
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

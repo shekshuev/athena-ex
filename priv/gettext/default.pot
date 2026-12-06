@@ -11732,3 +11732,138 @@ msgstr ""
 
 msgid "You can read messages in this chat. Sending is restricted by its settings."
 msgstr ""
+
+msgid "Too many login attempts. Try again in %{seconds} s."
+msgstr ""
+
+msgid "Recover access"
+msgstr ""
+
+msgid "Recovery code"
+msgstr ""
+
+msgid "Recovery codes"
+msgstr ""
+
+msgid "Generate recovery codes"
+msgstr ""
+
+msgid "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+msgstr ""
+
+msgid "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+msgstr ""
+
+msgid "Could not generate recovery codes. Check your password."
+msgstr ""
+
+msgid "Password updated. Sign in with your new password."
+msgstr ""
+
+msgid "Passwords do not match."
+msgstr ""
+
+msgid "The new password does not meet the requirements."
+msgstr ""
+
+msgid "The recovery code or password reset session is invalid."
+msgstr ""
+
+msgid "Set a new password"
+msgstr ""
+
+msgid "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+msgstr ""
+
+msgid "Back to profile"
+msgstr ""
+
+msgid "Back to login"
+msgstr ""
+
+msgid "The recovery request changed or expired. Review it again."
+msgstr ""
+
+msgid "You cannot issue a recovery code for this account."
+msgstr ""
+
+msgid "Confirm the user's identity before proceeding."
+msgstr ""
+
+msgid "Code type"
+msgstr ""
+
+msgid "Personal recovery code"
+msgstr ""
+
+msgid "Code from an administrator"
+msgstr ""
+
+msgid "Generate recovery code"
+msgstr ""
+
+msgid "User actions"
+msgstr ""
+
+msgid "Another administrator must approve this request within 15 minutes."
+msgstr ""
+
+msgid "Recovery for this account requires approval from another administrator."
+msgstr ""
+
+msgid "I verified the user's identity in person."
+msgstr ""
+
+msgid "Request recovery"
+msgstr ""
+
+msgid "Approve and generate code"
+msgstr ""
+
+msgid "Give this code to %{login} in person. It is shown only once and expires in 15 minutes."
+msgstr ""
+
+msgid "On the recovery page, select Code from an administrator."
+msgstr ""
+
+msgid "Back to users"
+msgstr ""
+
+msgid "Passkeys"
+msgstr ""
+
+msgid "Passkey registered."
+msgstr ""
+
+msgid "Passkey revoked."
+msgstr ""
+
+msgid "Passkey verification failed."
+msgstr ""
+
+msgid "Revoke this passkey?"
+msgstr ""
+
+msgid "A compatible platform authenticator is unavailable."
+msgstr ""
+
+msgid "Add a passkey stored only on this computer."
+msgstr ""
+
+msgid "Passkey name"
+msgstr ""
+
+msgid "Add passkey"
+msgstr ""
+
+msgid "Sign in with a passkey"
+msgstr ""
+
+msgid "Manage passkeys"
+msgstr ""
+
+msgid "Last used %{time}"
+msgstr ""
+
+msgid "Never used"
+msgstr ""

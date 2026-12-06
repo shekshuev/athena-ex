@@ -14,13 +14,16 @@ defmodule AthenaWeb.Plugs.FetchCurrentUser do
         assign(conn, :current_user, nil)
 
       user_id ->
-        case Identity.get_account(user_id, preload: [:role]) do
+        version = get_session(conn, :account_session_version) || 0
+
+        case Identity.get_session_account(user_id, version, preload: [:role]) do
           {:ok, account} ->
             assign(conn, :current_user, account)
 
           _ ->
             conn
             |> delete_session(:account_id)
+            |> delete_session(:account_session_version)
             |> assign(:current_user, nil)
         end
     end
