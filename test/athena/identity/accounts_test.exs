@@ -108,58 +108,43 @@ defmodule Athena.Identity.AccountsTest do
   end
 
   describe "authenticate/2" do
-    test "should return account and reset attempts on success auth" do
-      account =
-        insert(:account,
-          login: "admin_user",
-          failed_login_attempts: 2,
-          last_failed_at: DateTime.utc_now(:second)
-        )
+    test "a successful login resets the password delay for its login and IP" do
+      account = insert(:account)
+      ip = {192, 0, 2, 1}
 
-      assert {:ok, auth_account} = Accounts.authenticate("admin_user", "Password123!")
-      assert auth_account.id == account.id
+      for _ <- 1..2 do
+        assert {:error, :invalid_credentials} =
+                 Accounts.authenticate(account.login, "WrongPass", ip)
+      end
 
-      updated_account = Athena.Repo.get!(Account, account.id)
-      assert updated_account.failed_login_attempts == 0
-      assert updated_account.last_failed_at == nil
+      assert {:ok, %{id: id}} = Accounts.authenticate(account.login, "Password123!", ip)
+      assert id == account.id
+
+      for _ <- 1..2 do
+        assert {:error, :invalid_credentials} =
+                 Accounts.authenticate(account.login, "WrongPass", ip)
+      end
     end
 
-    test "should return error on invalid password and increment attempts" do
-      account = insert(:account, login: "target_admin", failed_login_attempts: 0)
+    test "failed passwords delay only the password login without blocking the account" do
+      account = insert(:account)
+      ip = {192, 0, 2, 1}
+      other_ip = {192, 0, 2, 2}
 
-      assert {:error, :invalid_credentials} = Accounts.authenticate("target_admin", "WrongPass")
+      for _ <- 1..3 do
+        assert {:error, :invalid_credentials} =
+                 Accounts.authenticate(account.login, "WrongPass", ip)
+      end
 
-      updated_account = Athena.Repo.get!(Account, account.id)
-      assert updated_account.failed_login_attempts == 1
-      assert updated_account.last_failed_at != nil
-    end
+      assert {:error, {:rate_limited, seconds}} =
+               Accounts.authenticate(account.login, "Password123!", ip)
 
-    test "should block account temporarily on 3rd failed attempt" do
-      account = insert(:account, login: "target", failed_login_attempts: 2)
-
-      assert {:error, :invalid_credentials} = Accounts.authenticate("target", "WrongPass")
-
-      updated_account = Athena.Repo.get!(Account, account.id)
-      assert updated_account.failed_login_attempts == 3
-      assert updated_account.status == :temporary_blocked
-      assert DateTime.diff(updated_account.blocked_until, DateTime.utc_now(), :minute) in 29..30
-    end
-
-    test "should clear stale failed attempts (> 60 mins) before processing" do
-      stale_time = DateTime.add(DateTime.utc_now(:second), -65, :minute)
-
-      account =
-        insert(:account,
-          login: "stale_user",
-          failed_login_attempts: 2,
-          last_failed_at: stale_time
-        )
-
-      assert {:error, :invalid_credentials} = Accounts.authenticate("stale_user", "WrongPass")
-
-      updated_account = Athena.Repo.get!(Account, account.id)
-      assert updated_account.failed_login_attempts == 1
-      assert updated_account.status == :active
+      assert seconds in 1..2
+      updated = Athena.Repo.get!(Account, account.id)
+      assert updated.status == :active
+      assert updated.failed_login_attempts == 0
+      assert updated.blocked_until == nil
+      assert {:ok, _} = Accounts.authenticate(account.login, "Password123!", other_ip)
     end
 
     test "should return error when account is permanently blocked" do
@@ -196,7 +181,7 @@ defmodule Athena.Identity.AccountsTest do
       assert updated.blocked_until == nil
     end
 
-    test "a wrong password after an expired block starts counting from zero" do
+    test "a wrong password after an expired block leaves the account active" do
       account =
         insert(:account,
           login: "expired_typo",
@@ -210,7 +195,7 @@ defmodule Athena.Identity.AccountsTest do
 
       updated = Athena.Repo.get!(Account, account.id)
       assert updated.status == :active
-      assert updated.failed_login_attempts == 1
+      assert updated.failed_login_attempts == 0
     end
   end
 

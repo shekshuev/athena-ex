@@ -1,5 +1,17 @@
 import Config
 
+login_trusted_proxies =
+  System.get_env("LOGIN_TRUSTED_PROXIES", "")
+  |> String.split(",", trim: true)
+  |> Enum.map(fn address ->
+    case :inet.parse_address(String.to_charlist(String.trim(address))) do
+      {:ok, ip} -> ip
+      {:error, _} -> raise "LOGIN_TRUSTED_PROXIES must contain comma-separated IP addresses"
+    end
+  end)
+
+config :athena, :login_trusted_proxies, login_trusted_proxies
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

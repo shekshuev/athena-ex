@@ -11732,3 +11732,6 @@ msgstr ""
 
 msgid "You can read messages in this chat. Sending is restricted by its settings."
 msgstr ""
+
+msgid "Too many login attempts. Try again in %{seconds} s."
+msgstr ""

@@ -9,13 +9,18 @@ defmodule AthenaWeb.SessionController do
   use AthenaWeb, :controller
   alias Athena.Identity
   alias Athena.Audit
+  alias AthenaWeb.LoginClientIP
 
   @doc """
   Creates a new session for the user if credentials are valid.
   """
   @spec create(Plug.Conn.t(), map()) :: Plug.Conn.t()
-  def create(conn, %{"user" => %{"login" => login, "password" => password}}) do
-    case Identity.authenticate(login, password) do
+  def create(conn, %{"user" => %{"login" => login, "password" => password}})
+      when is_binary(login) and is_binary(password) do
+    trusted_proxies = Application.get_env(:athena, :login_trusted_proxies, [])
+    remote_ip = LoginClientIP.resolve(conn, trusted_proxies)
+
+    case Identity.authenticate(login, password, remote_ip) do
       {:ok, account} ->
         return_to = get_session(conn, :permalink_return_to) || "/dashboard"
 
@@ -41,7 +46,22 @@ defmodule AthenaWeb.SessionController do
         conn
         |> put_flash(:error, gettext("Authentication failed."))
         |> redirect(to: "/auth/login")
+
+      {:error, {:rate_limited, seconds}} ->
+        conn
+        |> put_resp_header("retry-after", Integer.to_string(seconds))
+        |> put_flash(
+          :error,
+          gettext("Too many login attempts. Try again in %{seconds} s.", seconds: seconds)
+        )
+        |> redirect(to: "/auth/login")
     end
+  end
+
+  def create(conn, _params) do
+    conn
+    |> put_flash(:error, gettext("Authentication failed."))
+    |> redirect(to: "/auth/login")
   end
 
   @doc """

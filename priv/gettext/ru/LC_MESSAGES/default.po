@@ -11783,3 +11783,6 @@ msgstr "У вас нет прав на изменение настроек эт�
 
 msgid "You can read messages in this chat. Sending is restricted by its settings."
 msgstr "Сообщения в этом чате доступны для чтения. Отправка ограничена настройками чата."
+
+msgid "Too many login attempts. Try again in %{seconds} s."
+msgstr "Слишком много попыток входа. Повторите попытку через %{seconds} с."

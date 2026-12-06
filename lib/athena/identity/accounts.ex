@@ -13,7 +13,7 @@ defmodule Athena.Identity.Accounts do
   import Ecto.Query
   alias Athena.{Repo, Identity, Media}
   alias Athena.Audit
-  alias Athena.Identity.{Account, Acl, Profile}
+  alias Athena.Identity.{Account, Acl, LoginThrottle, Profile}
   alias Athena.Learning.CohortMembership
 
   @doc """
@@ -271,33 +271,25 @@ defmodule Athena.Identity.Accounts do
   end
 
   @doc """
-  Authenticates a user by their login and password.
+  Authenticates with a password, subject to the password-specific admission limits.
 
-  Uses `Argon2.verify_pass/2` to check the hash. It also safely handles
-  non-existent users via `Argon2.no_user_verify/0` to prevent timing attacks.
-
-  ## Security & Brute-force Protection
-    * Accounts with `:blocked` or `:temporary_blocked` statuses are immediately rejected.
-    * Failed login attempts are tracked. Reaching 3 consecutive failed attempts
-      locks the account (`:temporary_blocked`) until `blocked_until`
-      (30 minutes). An expired block is lifted on the next login attempt, and
-      `Athena.Workers.UnblockExpiredAccounts` sweeps the rest.
-    * Stale failed attempts (older than 60 minutes) are automatically cleared
-      upon the next login attempt.
-    * A successful login resets the failed attempts counter.
-
-  ## Returns
-    * `{:ok, %Account{}}` if credentials are valid and the account is active.
-    * `{:error, :invalid_credentials}` if authentication fails (wrong password or non-existent user).
-    * `{:error, :account_blocked}` if the account is explicitly blocked or temporarily locked.
+  Returns `{:error, {:rate_limited, seconds}}` when a caller must wait before
+  submitting another password. This does not change the account status.
   """
-  @spec authenticate(String.t(), String.t()) ::
-          {:ok, Account.t()} | {:error, :invalid_credentials} | {:error, :account_blocked}
-  def authenticate(login, password) do
+  @spec authenticate(String.t(), String.t(), :inet.ip_address() | nil) ::
+          {:ok, Account.t()}
+          | {:error, :invalid_credentials | :account_blocked | {:rate_limited, pos_integer()}}
+  def authenticate(login, password, remote_ip \\ nil) do
+    with :ok <- LoginThrottle.reserve(login, remote_ip) do
+      verify_password_login(login, password, remote_ip)
+    end
+  end
+
+  defp verify_password_login(login, password, remote_ip) do
     account = Repo.get_by(Account, login: login)
 
     if account do
-      account = account |> maybe_lift_expired_block() |> maybe_clear_stale_attempts()
+      account = maybe_lift_expired_block(account)
       valid_pass? = Argon2.verify_pass(password, account.password_hash)
 
       cond do
@@ -311,13 +303,11 @@ defmodule Athena.Identity.Accounts do
           {:error, :account_blocked}
 
         valid_pass? ->
-          reset_failed_attempts(account)
+          LoginThrottle.reset(login, remote_ip)
           Audit.event("auth.login_succeeded", account_id: account.id, login: account.login)
           {:ok, account}
 
         true ->
-          handle_failed_attempt(account)
-
           Audit.warning("auth.login_failed",
             account_id: account.id,
             login: account.login,
@@ -377,51 +367,6 @@ defmodule Athena.Identity.Accounts do
   end
 
   defp maybe_lift_expired_block(account), do: account
-
-  @doc false
-  defp maybe_clear_stale_attempts(
-         %Account{failed_login_attempts: attempts, last_failed_at: last_failed} = account
-       )
-       when attempts > 0 and not is_nil(last_failed) do
-    if DateTime.diff(DateTime.utc_now(:second), last_failed, :minute) > 60 do
-      {:ok, acc} = update_account(account, %{failed_login_attempts: 0, last_failed_at: nil})
-      acc
-    else
-      account
-    end
-  end
-
-  defp maybe_clear_stale_attempts(account), do: account
-
-  defp reset_failed_attempts(%Account{failed_login_attempts: attempts} = account)
-       when attempts > 0 do
-    update_account(account, %{failed_login_attempts: 0, last_failed_at: nil})
-  end
-
-  defp reset_failed_attempts(_account), do: :ok
-
-  defp handle_failed_attempt(account) do
-    new_attempts = account.failed_login_attempts + 1
-
-    if new_attempts >= 3 do
-      Audit.warning("account.temporarily_blocked",
-        account_id: account.id,
-        login: account.login,
-        failed_attempts: new_attempts
-      )
-
-      update_account(account, %{
-        status: :temporary_blocked,
-        failed_login_attempts: new_attempts,
-        last_failed_at: DateTime.utc_now(:second)
-      })
-    else
-      update_account(account, %{
-        failed_login_attempts: new_attempts,
-        last_failed_at: DateTime.utc_now(:second)
-      })
-    end
-  end
 
   @doc """
   Updates the caller's own profile (name fields, avatar, etc).
