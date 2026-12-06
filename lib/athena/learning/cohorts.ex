@@ -186,6 +186,34 @@ defmodule Athena.Learning.Cohorts do
     end
   end
 
+  @doc "Changes chat settings for a group the user is allowed to manage."
+  def update_cohort_chat_settings(user, %Cohort{id: id}, attrs) do
+    with %Cohort{} = cohort <- Repo.get(Cohort, id),
+         true <- can_manage_cohort_processes?(user, cohort) do
+      cohort
+      |> Cohort.chat_settings_changeset(attrs)
+      |> Repo.update()
+      |> Audit.on_ok(
+        "cohort.chat_settings_updated",
+        &[cohort_id: &1.id, mode: &1.chat_mode, by: user.id]
+      )
+      |> Athena.Learning.notify_messaging_contacts_changed()
+    else
+      _ -> {:error, :forbidden}
+    end
+  end
+
+  @doc "Checks who may write in the group's chat using the current settings."
+  def cohort_chat_sending_allowed?(_account_id, nil), do: false
+
+  def cohort_chat_sending_allowed?(account_id, cohort_id) do
+    case Repo.one(from(c in Cohort, where: c.id == ^cohort_id, select: c.chat_mode)) do
+      :participants -> true
+      :instructors -> instructor_of_cohort?(account_id, cohort_id)
+      _ -> false
+    end
+  end
+
   defp do_update_cohort(cohort, attrs) do
     preloaded_cohort = Repo.preload(cohort, :instructors)
     old_instructor_account_ids = Enum.map(preloaded_cohort.instructors, & &1.owner_id)

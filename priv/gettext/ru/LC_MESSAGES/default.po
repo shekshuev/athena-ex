@@ -11759,3 +11759,27 @@ msgstr "К последним сообщениям"
 #: lib/athena_web/live/messenger_live/thread_component.ex
 msgid "New messages: %{count}"
 msgstr "Новых сообщений: %{count}"
+
+msgid "Chat settings"
+msgstr "Настройки чата"
+
+msgid "Chat settings saved."
+msgstr "Настройки чата сохранены."
+
+msgid "Who can write in the chat"
+msgstr "Кто может писать в чате"
+
+msgid "All participants"
+msgstr "Все участники"
+
+msgid "Coaches only"
+msgstr "Только тренеры"
+
+msgid "Instructors only"
+msgstr "Только преподаватели"
+
+msgid "You do not have permission to change these chat settings."
+msgstr "У вас нет прав на изменение настроек этого чата."
+
+msgid "You can read messages in this chat. Sending is restricted by its settings."
+msgstr "Сообщения в этом чате доступны для чтения. Отправка ограничена настройками чата."

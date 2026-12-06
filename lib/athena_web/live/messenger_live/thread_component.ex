@@ -250,11 +250,18 @@ defmodule AthenaWeb.MessengerLive.ThreadComponent do
 
       <div class="border-t border-base-300 p-3 shrink-0">
         <p
-          :if={!@sending_allowed?}
+          :if={!@sending_allowed? && @conversation.kind == :direct}
           id="direct-message-restriction"
           class="text-sm text-base-content/70"
         >
           {gettext("Direct messaging is restricted by the administrator.")}
+        </p>
+        <p
+          :if={!@sending_allowed? && @conversation.kind == :cohort}
+          id="group-message-restriction"
+          class="text-sm text-base-content/70"
+        >
+          {gettext("You can read messages in this chat. Sending is restricted by its settings.")}
         </p>
         <.live_component
           :if={@sending_allowed?}

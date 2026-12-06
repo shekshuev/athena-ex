@@ -230,6 +230,13 @@ defmodule AthenaWeb.MessengerLive.ComposerComponent do
       {:error, :direct_messages_restricted} ->
         put_flash(socket, :error, gettext("Direct messaging is restricted by the administrator."))
 
+      {:error, :group_messages_restricted} ->
+        put_flash(
+          socket,
+          :error,
+          gettext("You can read messages in this chat. Sending is restricted by its settings.")
+        )
+
       {:error, :invalid_attachment} ->
         put_flash(
           socket,

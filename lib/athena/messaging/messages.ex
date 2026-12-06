@@ -133,20 +133,17 @@ defmodule Athena.Messaging.Messages do
   bumps the conversation's `last_message_at`, and broadcasts the new message to the conversation topic and an
   inbox update to every other participant.
   """
+  @type send_error :: :forbidden | :direct_messages_restricted | :group_messages_restricted
+
   @spec post_message(map(), Conversation.t(), map()) ::
-          {:ok, Message.t()}
-          | {:error,
-             Ecto.Changeset.t() | :forbidden | :invalid_attachment | :direct_messages_restricted}
+          {:ok, Message.t()} | {:error, Ecto.Changeset.t() | send_error() | :invalid_attachment}
   def post_message(user, conversation, attrs) do
-    cond do
-      not Conversations.participant?(user, conversation) ->
-        {:error, :forbidden}
-
-      not Conversations.sending_allowed?(user, conversation) ->
-        {:error, :direct_messages_restricted}
-
-      true ->
-        do_post_message(user, conversation, attrs)
+    with true <- Conversations.participant?(user, conversation),
+         :ok <- Conversations.authorize_send(user, conversation) do
+      do_post_message(user, conversation, attrs)
+    else
+      false -> {:error, :forbidden}
+      {:error, _} = error -> error
     end
   end
 
@@ -288,12 +285,12 @@ defmodule Athena.Messaging.Messages do
   deleted. Broadcasts the update to the conversation topic.
   """
   @spec edit_message(map(), Message.t(), map()) ::
-          {:ok, Message.t()}
-          | {:error, Ecto.Changeset.t() | :forbidden | :direct_messages_restricted}
+          {:ok, Message.t()} | {:error, Ecto.Changeset.t() | send_error()}
   def edit_message(user, %Message{} = message, attrs \\ %{}) do
     with true <- own_and_not_deleted?(message, user.id),
          %Conversation{} = conversation <- Repo.get(Conversation, message.conversation_id),
-         :ok <- authorize_send(user, conversation),
+         true <- Conversations.participant?(user, conversation),
+         :ok <- Conversations.authorize_send(user, conversation),
          {:ok, updated} <- message |> Message.edit_changeset(attrs) |> Repo.update() do
       updated = enrich_message(updated)
       broadcast(updated, :message_updated)
@@ -302,12 +299,6 @@ defmodule Athena.Messaging.Messages do
       {:error, _} = error -> error
       _ -> {:error, :forbidden}
     end
-  end
-
-  defp authorize_send(user, conversation) do
-    if Conversations.sending_allowed?(user, conversation),
-      do: :ok,
-      else: {:error, :direct_messages_restricted}
   end
 
   @doc """

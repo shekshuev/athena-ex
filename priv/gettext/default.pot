@@ -11708,3 +11708,27 @@ msgstr ""
 #: lib/athena_web/live/messenger_live/thread_component.ex
 msgid "New messages: %{count}"
 msgstr ""
+
+msgid "Chat settings"
+msgstr ""
+
+msgid "Chat settings saved."
+msgstr ""
+
+msgid "Who can write in the chat"
+msgstr ""
+
+msgid "All participants"
+msgstr ""
+
+msgid "Coaches only"
+msgstr ""
+
+msgid "Instructors only"
+msgstr ""
+
+msgid "You do not have permission to change these chat settings."
+msgstr ""
+
+msgid "You can read messages in this chat. Sending is restricted by its settings."
+msgstr ""

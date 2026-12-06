@@ -8,7 +8,7 @@ defmodule Athena.Messaging.Conversations do
   import Ecto.Query
   alias Athena.Repo
   alias Athena.Identity
-  alias Athena.Learning
+  alias Athena.{Learning, SystemSettings}
 
   alias Athena.Messaging.{
     Conversation,
@@ -102,7 +102,9 @@ defmodule Athena.Messaging.Conversations do
   end
 
   @doc "Checks the current send policy for a participant."
-  def sending_allowed?(user, %{kind: :direct} = conversation) do
+  def sending_allowed?(user, conversation), do: authorize_send(user, conversation) == :ok
+
+  def authorize_send(user, %{kind: :direct} = conversation) do
     recipient =
       from(cp in ConversationParticipant,
         where: cp.conversation_id == ^conversation.id and cp.account_id != ^user.id,
@@ -111,10 +113,18 @@ defmodule Athena.Messaging.Conversations do
       )
       |> Repo.one()
 
-    not is_nil(recipient) and DirectMessagePolicy.allowed?(user.id, recipient)
+    if recipient && DirectMessagePolicy.allowed?(user.id, recipient),
+      do: :ok,
+      else: {:error, :direct_messages_restricted}
   end
 
-  def sending_allowed?(_user, %{kind: :cohort}), do: Athena.SystemSettings.messenger_enabled?()
+  def authorize_send(user, %{kind: :cohort, cohort_id: cohort_id}) do
+    cond do
+      not SystemSettings.messenger_enabled?() -> {:error, :direct_messages_restricted}
+      Learning.cohort_chat_sending_allowed?(user.id, cohort_id) -> :ok
+      true -> {:error, :group_messages_restricted}
+    end
+  end
 
   @doc """
   Returns the given user's `last_read_at` cursor for a conversation (`nil`

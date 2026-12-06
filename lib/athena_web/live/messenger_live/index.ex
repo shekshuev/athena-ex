@@ -265,6 +265,14 @@ defmodule AthenaWeb.MessengerLive.Index do
     {:noreply, if(socket.assigns.sending_allowed?, do: socket, else: set_typing(socket, false))}
   end
 
+  def handle_info(
+        :messaging_contacts_changed,
+        %{assigns: %{conversation: %{kind: :cohort}}} = socket
+      ) do
+    socket = assign_sending_allowed(socket)
+    {:noreply, if(socket.assigns.sending_allowed?, do: socket, else: set_typing(socket, false))}
+  end
+
   def handle_info(:messaging_contacts_changed, socket), do: {:noreply, socket}
 
   def handle_info(:direct_message_mode_changed, socket) do

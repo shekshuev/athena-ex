@@ -11430,3 +11430,27 @@ msgstr "Latest messages"
 #: lib/athena_web/live/messenger_live/thread_component.ex
 msgid "New messages: %{count}"
 msgstr "New messages: %{count}"
+
+msgid "Chat settings"
+msgstr "Chat settings"
+
+msgid "Chat settings saved."
+msgstr "Chat settings saved."
+
+msgid "Who can write in the chat"
+msgstr "Who can write in the chat"
+
+msgid "All participants"
+msgstr "All participants"
+
+msgid "Coaches only"
+msgstr "Coaches only"
+
+msgid "Instructors only"
+msgstr "Instructors only"
+
+msgid "You do not have permission to change these chat settings."
+msgstr "You do not have permission to change these chat settings."
+
+msgid "You can read messages in this chat. Sending is restricted by its settings."
+msgstr "You can read messages in this chat. Sending is restricted by its settings."
