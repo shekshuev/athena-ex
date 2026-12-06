@@ -3,7 +3,7 @@ defmodule Athena.Identity do
   Public API for Identity module
   """
 
-  alias Athena.Identity.{Accounts, Roles, Account, Acl, RecoveryCodes}
+  alias Athena.Identity.{Accounts, Roles, Account, Acl, AdminRecoveryCodes, RecoveryCodes}
 
   defdelegate audit_storage_links(), to: Athena.Identity.Profiles
 
@@ -17,8 +17,17 @@ defmodule Athena.Identity do
   defdelegate update_admin_user(user, account, account_attrs, profile_attrs), to: Accounts
   defdelegate clear_cache(), to: Accounts
   defdelegate issue_recovery_codes(user, password, ip), to: RecoveryCodes, as: :issue
-  defdelegate redeem_recovery_code(login, recovery_code, ip), to: RecoveryCodes, as: :redeem
+
+  defdelegate redeem_recovery_code(login, recovery_code, ip, method \\ :personal),
+    to: RecoveryCodes,
+    as: :redeem
+
   defdelegate recover_password(token, password), to: RecoveryCodes, as: :reset_password
+  defdelegate review_admin_recovery(user, target_id), to: AdminRecoveryCodes, as: :review
+
+  defdelegate issue_admin_recovery_code(user, target_id, operation),
+    to: AdminRecoveryCodes,
+    as: :issue
 
   def soft_delete_account(account) do
     Accounts.soft_delete_account(account)

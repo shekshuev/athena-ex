@@ -37,6 +37,7 @@ defmodule AthenaWeb.Router do
     get "/auth/recovery/password", RecoveryController, :edit
     post "/auth/recovery/password", RecoveryController, :update
     post "/me/recovery-codes", RecoveryController, :issue
+    post "/admin/users/:id/recovery-code", RecoveryController, :issue_admin
   end
 
   scope "/media", AthenaWeb do
@@ -206,6 +207,7 @@ defmodule AthenaWeb.Router do
         live "/users", Users, :index
         live "/users/new", Users, :new
         live "/users/:id/edit", Users, :edit
+        live "/users/:id/recovery-code", Users, :recovery
         live "/roles", Roles, :index
         live "/roles/new", Roles, :new
         live "/roles/:id/edit", Roles, :edit

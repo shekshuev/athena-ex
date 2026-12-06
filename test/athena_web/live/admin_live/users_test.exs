@@ -16,6 +16,20 @@ defmodule AthenaWeb.AdminLive.UsersTest do
   end
 
   describe "Users page (Index)" do
+    test "shows the recovery menu and identity confirmation only to admins", %{conn: conn} do
+      target = insert(:account)
+      editor = insert(:account, role: insert(:role, permissions: ["users.read", "users.update"]))
+      editor_conn = init_test_session(build_conn(), %{account_id: editor.id})
+
+      {:ok, view, _} = live(conn, ~p"/admin/users")
+      assert has_element?(view, "#user-actions-#{target.id}")
+      {:ok, review, _} = live(conn, ~p"/admin/users/#{target.id}/recovery-code")
+      assert has_element?(review, "#admin-recovery-form input[name='admin_recovery[confirmed]']")
+
+      {:ok, limited, _} = live(editor_conn, ~p"/admin/users")
+      refute has_element?(limited, "#user-actions-#{target.id}")
+    end
+
     test "renders the users list", %{conn: conn, admin: admin} do
       {:ok, _lv, html} = live(conn, ~p"/admin/users")
 

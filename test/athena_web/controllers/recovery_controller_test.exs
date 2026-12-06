@@ -87,4 +87,39 @@ defmodule AthenaWeb.RecoveryControllerTest do
     assert redirected_to(signed_in) == ~p"/dashboard"
     assert get_session(signed_in, :account_session_version) == 1
   end
+
+  test "an admin issues a code only after confirming the user's identity", %{conn: conn} do
+    target = insert(:account)
+    admin = insert(:account, role: insert(:role, permissions: ["admin"]))
+    editor = insert(:account, role: insert(:role, permissions: ["users.read", "users.update"]))
+    path = ~p"/admin/users/#{target.id}/recovery-code"
+    admin_conn = init_test_session(conn, %{account_id: admin.id})
+    editor_conn = init_test_session(conn, %{account_id: editor.id})
+
+    assert redirected_to(
+             post(editor_conn, path, admin_recovery: %{operation: "issue", confirmed: "yes"})
+           ) ==
+             ~p"/admin/users"
+
+    assert redirected_to(post(admin_conn, path, admin_recovery: %{operation: "issue"})) == path
+
+    result = post(admin_conn, path, admin_recovery: %{operation: "issue", confirmed: "yes"})
+    assert get_resp_header(result, "cache-control") == ["no-store"]
+
+    code =
+      result
+      |> html_response(200)
+      |> LazyHTML.from_document()
+      |> LazyHTML.query("#admin-recovery-code")
+      |> LazyHTML.text()
+      |> String.trim()
+
+    recovery =
+      post(conn, ~p"/auth/recovery",
+        recovery: %{login: target.login, recovery_code: code, method: "admin"}
+      )
+
+    assert redirected_to(recovery) == ~p"/auth/recovery/password"
+    refute get_session(recovery, :account_id)
+  end
 end

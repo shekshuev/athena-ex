@@ -11831,3 +11831,51 @@ msgstr "Вернуться в профиль"
 
 msgid "Back to login"
 msgstr "Вернуться ко входу"
+
+msgid "The recovery request changed or expired. Review it again."
+msgstr "Запрос на восстановление изменился или истёк. Откройте его снова."
+
+msgid "You cannot issue a recovery code for this account."
+msgstr "Вы не можете выдать код восстановления для этой учётной записи."
+
+msgid "Confirm the user's identity before proceeding."
+msgstr "Подтвердите личность пользователя, чтобы продолжить."
+
+msgid "Code type"
+msgstr "Тип кода"
+
+msgid "Personal recovery code"
+msgstr "Личный код восстановления"
+
+msgid "Code from an administrator"
+msgstr "Код от администратора"
+
+msgid "Generate recovery code"
+msgstr "Сгенерировать код восстановления"
+
+msgid "User actions"
+msgstr "Действия с пользователем"
+
+msgid "Another administrator must approve this request within 15 minutes."
+msgstr "Другой администратор должен подтвердить запрос в течение 15 минут."
+
+msgid "Recovery for this account requires approval from another administrator."
+msgstr "Для восстановления этой учётной записи нужно подтверждение другого администратора."
+
+msgid "I verified the user's identity in person."
+msgstr "Я проверил личность пользователя при личной встрече."
+
+msgid "Request recovery"
+msgstr "Запросить восстановление"
+
+msgid "Approve and generate code"
+msgstr "Подтвердить и сгенерировать код"
+
+msgid "Give this code to %{login} in person. It is shown only once and expires in 15 minutes."
+msgstr "Передайте этот код пользователю %{login} лично. Код показывается один раз и действует 15 минут."
+
+msgid "On the recovery page, select Code from an administrator."
+msgstr "На странице восстановления выберите «Код от администратора»."
+
+msgid "Back to users"
+msgstr "Вернуться к списку пользователей"

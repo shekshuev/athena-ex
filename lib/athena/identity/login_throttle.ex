@@ -17,10 +17,10 @@ defmodule Athena.Identity.LoginThrottle do
     reserve_for(:password, login, ip, now)
   end
 
-  @spec reserve_recovery(binary(), :inet.ip_address()) ::
+  @spec reserve_recovery(:personal | :admin, binary(), :inet.ip_address()) ::
           :ok | {:error, {:rate_limited, pos_integer()}}
-  def reserve_recovery(login, ip) do
-    reserve_for(:recovery_code, login, ip, System.monotonic_time(:millisecond))
+  def reserve_recovery(method, login, ip) do
+    reserve_for({:recovery_code, method}, login, ip, System.monotonic_time(:millisecond))
   end
 
   defp reserve_for(method, login, ip, now) do

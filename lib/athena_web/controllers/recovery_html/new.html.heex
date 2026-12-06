@@ -4,6 +4,15 @@
       <h1 class="text-xl font-display font-bold">{gettext("Recover access")}</h1>
       <.form for={@form} id="recovery-code-form" action={~p"/auth/recovery"} class="grid gap-3">
         <.input
+          field={@form[:method]}
+          type="select"
+          label={gettext("Code type")}
+          options={[
+            {gettext("Personal recovery code"), "personal"},
+            {gettext("Code from an administrator"), "admin"}
+          ]}
+        />
+        <.input
           field={@form[:login]}
           type="text"
           label={gettext("Login")}

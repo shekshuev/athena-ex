@@ -11502,3 +11502,51 @@ msgstr "Back to profile"
 
 msgid "Back to login"
 msgstr "Back to login"
+
+msgid "The recovery request changed or expired. Review it again."
+msgstr "The recovery request changed or expired. Review it again."
+
+msgid "You cannot issue a recovery code for this account."
+msgstr "You cannot issue a recovery code for this account."
+
+msgid "Confirm the user's identity before proceeding."
+msgstr "Confirm the user's identity before proceeding."
+
+msgid "Code type"
+msgstr "Code type"
+
+msgid "Personal recovery code"
+msgstr "Personal recovery code"
+
+msgid "Code from an administrator"
+msgstr "Code from an administrator"
+
+msgid "Generate recovery code"
+msgstr "Generate recovery code"
+
+msgid "User actions"
+msgstr "User actions"
+
+msgid "Another administrator must approve this request within 15 minutes."
+msgstr "Another administrator must approve this request within 15 minutes."
+
+msgid "Recovery for this account requires approval from another administrator."
+msgstr "Recovery for this account requires approval from another administrator."
+
+msgid "I verified the user's identity in person."
+msgstr "I verified the user's identity in person."
+
+msgid "Request recovery"
+msgstr "Request recovery"
+
+msgid "Approve and generate code"
+msgstr "Approve and generate code"
+
+msgid "Give this code to %{login} in person. It is shown only once and expires in 15 minutes."
+msgstr "Give this code to %{login} in person. It is shown only once and expires in 15 minutes."
+
+msgid "On the recovery page, select Code from an administrator."
+msgstr "On the recovery page, select Code from an administrator."
+
+msgid "Back to users"
+msgstr "Back to users"

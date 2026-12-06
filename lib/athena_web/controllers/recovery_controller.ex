@@ -33,18 +33,58 @@ defmodule AthenaWeb.RecoveryController do
 
   def issue(conn, _params), do: redirect(conn, to: ~p"/auth/login")
 
+  def issue_admin(
+        %{assigns: %{current_user: account}} = conn,
+        %{
+          "id" => id,
+          "admin_recovery" => %{"confirmed" => "yes", "operation" => operation} = params
+        }
+      )
+      when not is_nil(account) do
+    case Identity.issue_admin_recovery_code(account, id, admin_operation(operation, params)) do
+      {:ok, :requested} ->
+        redirect(conn, to: ~p"/admin/users/#{id}/recovery-code")
+
+      {:ok, {:issued, code, login}} ->
+        render(conn, :admin_code, code: code, login: login)
+
+      {:ok, {:approved, code, login, _requester}} ->
+        render(conn, :admin_code, code: code, login: login)
+
+      {:error, :stale_request} ->
+        conn
+        |> put_flash(:error, gettext("The recovery request changed or expired. Review it again."))
+        |> redirect(to: ~p"/admin/users/#{id}/recovery-code")
+
+      {:error, :forbidden} ->
+        conn
+        |> put_flash(:error, gettext("You cannot issue a recovery code for this account."))
+        |> redirect(to: ~p"/admin/users")
+    end
+  end
+
+  def issue_admin(%{assigns: %{current_user: nil}} = conn, _params),
+    do: redirect(conn, to: ~p"/auth/login")
+
+  def issue_admin(conn, %{"id" => id}) do
+    conn
+    |> put_flash(:error, gettext("Confirm the user's identity before proceeding."))
+    |> redirect(to: ~p"/admin/users/#{id}/recovery-code")
+  end
+
   def redeem(
         %{assigns: %{current_user: nil}} = conn,
-        %{"recovery" => %{"login" => login, "recovery_code" => code}}
+        %{"recovery" => %{"login" => login, "recovery_code" => code} = params}
       )
       when is_binary(login) and is_binary(code) do
-    case Identity.redeem_recovery_code(login, code, LoginClientIP.resolve(conn)) do
-      {:ok, token} ->
-        conn
-        |> configure_session(renew: true)
-        |> put_session(:password_reset_token, token)
-        |> redirect(to: ~p"/auth/recovery/password")
-
+    with {:ok, method} <- recovery_method(Map.get(params, "method", "personal")),
+         {:ok, token} <-
+           Identity.redeem_recovery_code(login, code, LoginClientIP.resolve(conn), method) do
+      conn
+      |> configure_session(renew: true)
+      |> put_session(:password_reset_token, token)
+      |> redirect(to: ~p"/auth/recovery/password")
+    else
       {:error, {:rate_limited, seconds}} ->
         retry(conn, ~p"/auth/recovery", seconds)
 
@@ -96,6 +136,15 @@ defmodule AthenaWeb.RecoveryController do
 
   def update(%{assigns: %{current_user: nil}} = conn, _params), do: recovery_error(conn)
   def update(conn, _params), do: redirect(conn, to: ~p"/me")
+
+  defp admin_operation("issue", _params), do: :issue
+  defp admin_operation("request", _params), do: :request
+  defp admin_operation("approve", %{"request_id" => id}), do: {:approve, id}
+  defp admin_operation(_operation, _params), do: :invalid
+
+  defp recovery_method("personal"), do: {:ok, :personal}
+  defp recovery_method("admin"), do: {:ok, :admin}
+  defp recovery_method(_method), do: {:error, :invalid_credentials}
 
   defp validate_password(password, confirmation) do
     cond do

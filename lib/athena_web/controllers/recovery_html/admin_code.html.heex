@@ -1,0 +1,22 @@
+<div class="mx-auto my-auto w-full max-w-lg p-4">
+  <div class="card bg-base-100 border border-base-300 rounded-sm">
+    <div class="card-body gap-4">
+      <h1 class="text-xl font-display font-bold">{gettext("Recovery code")}</h1>
+      <p class="text-sm text-base-content/70">
+        {gettext(
+          "Give this code to %{login} in person. It is shown only once and expires in 15 minutes.",
+          login: @login
+        )}
+      </p>
+      <code id="admin-recovery-code" class="rounded-sm bg-base-200 p-3 text-center font-mono">
+        {@code}
+      </code>
+      <p class="text-sm text-base-content/70">
+        {gettext("On the recovery page, select Code from an administrator.")}
+      </p>
+      <.link href={~p"/admin/users"} class="link link-hover text-sm">
+        {gettext("Back to users")}
+      </.link>
+    </div>
+  </div>
+</div>
