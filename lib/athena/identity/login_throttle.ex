@@ -14,8 +14,18 @@ defmodule Athena.Identity.LoginThrottle do
   @spec reserve(binary(), :inet.ip_address() | nil, integer()) ::
           :ok | {:error, {:rate_limited, pos_integer()}}
   def reserve(login, ip, now \\ System.monotonic_time(:millisecond)) do
-    login_key = {:login, :crypto.hash(:sha256, login)}
-    ip_key = {:ip, ip}
+    reserve_for(:password, login, ip, now)
+  end
+
+  @spec reserve_recovery(binary(), :inet.ip_address()) ::
+          :ok | {:error, {:rate_limited, pos_integer()}}
+  def reserve_recovery(login, ip) do
+    reserve_for(:recovery_code, login, ip, System.monotonic_time(:millisecond))
+  end
+
+  defp reserve_for(method, login, ip, now) do
+    login_key = {method, :login, :crypto.hash(:sha256, login)}
+    ip_key = {method, :ip, ip}
     pair = pair_key(login_key, ip)
 
     case Cachex.transaction(@cache, [pair, login_key, ip_key], fn cache ->
@@ -29,7 +39,7 @@ defmodule Athena.Identity.LoginThrottle do
 
   @spec reset(binary(), :inet.ip_address() | nil) :: :ok
   def reset(login, ip) do
-    pair = pair_key({:login, :crypto.hash(:sha256, login)}, ip)
+    pair = pair_key({:password, :login, :crypto.hash(:sha256, login)}, ip)
     Cachex.transaction(@cache, [pair], fn cache -> Cachex.del(cache, pair) end)
     :ok
   end
@@ -69,7 +79,7 @@ defmodule Athena.Identity.LoginThrottle do
     end
   end
 
-  defp pair_key({:login, login_hash}, ip), do: {:pair, login_hash, ip}
+  defp pair_key({method, :login, login_hash}, ip), do: {method, :pair, login_hash, ip}
 
   defp delay(attempts) when attempts < 3, do: 0
   defp delay(3), do: :timer.seconds(2)

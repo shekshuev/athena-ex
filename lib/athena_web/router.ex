@@ -32,6 +32,11 @@ defmodule AthenaWeb.Router do
     get "/locale/:locale", LocaleController, :set
     post "/auth/log_in", SessionController, :create
     delete "/auth/log_out", SessionController, :delete
+    get "/auth/recovery", RecoveryController, :new
+    post "/auth/recovery", RecoveryController, :redeem
+    get "/auth/recovery/password", RecoveryController, :edit
+    post "/auth/recovery/password", RecoveryController, :update
+    post "/me/recovery-codes", RecoveryController, :issue
   end
 
   scope "/media", AthenaWeb do

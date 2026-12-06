@@ -63,6 +63,7 @@ config :logger, :default_formatter,
 # just ["password"], which is not enough once tracing runs in production.
 config :phoenix, :filter_parameters, [
   "password",
+  "recovery_code",
   "token",
   "secret",
   "api_key",

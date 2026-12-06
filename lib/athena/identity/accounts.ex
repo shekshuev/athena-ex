@@ -145,6 +145,21 @@ defmodule Athena.Identity.Accounts do
     end
   end
 
+  @doc "Loads the account for a browser session, checking revocation against the database."
+  @spec get_session_account(String.t(), non_neg_integer(), keyword()) ::
+          {:ok, Account.t()} | {:error, :not_found}
+  def get_session_account(id, version, opts) do
+    query =
+      from(a in Account,
+        where: a.id == ^id and a.session_version == ^version and is_nil(a.deleted_at)
+      )
+
+    case Repo.one(query) do
+      nil -> {:error, :not_found}
+      account -> {:ok, maybe_preload_account(account, opts)}
+    end
+  end
+
   @doc false
   defp fetch_from_db_and_cache(id, opts) do
     case Repo.get(Account, id) do
@@ -426,8 +441,8 @@ defmodule Athena.Identity.Accounts do
   def change_password(%Account{} = account, old_password, new_password) do
     if Argon2.verify_pass(old_password, account.password_hash) do
       account
-      |> update_account(%{password: new_password})
-      |> Audit.on_ok("account.password_changed", &[account_id: &1.id, login: &1.login])
+      |> Account.changeset(%{password: new_password})
+      |> persist_session_password_change("account.password_changed")
     else
       Audit.warning("account.password_change_failed",
         account_id: account.id,
@@ -572,12 +587,18 @@ defmodule Athena.Identity.Accounts do
   def force_change_password(%Account{} = account, attrs) do
     account
     |> Account.force_password_changeset(attrs)
-    |> Repo.update()
+    |> persist_session_password_change("account.password_force_changed")
+  end
+
+  defp persist_session_password_change(changeset, event) do
+    changeset
+    |> Ecto.Changeset.optimistic_lock(:session_version, &Function.identity/1)
+    |> Repo.update(stale_error_field: :password)
     |> case do
       {:ok, updated_account} ->
         Cachex.del(:account_cache, updated_account.id)
 
-        Audit.event("account.password_force_changed",
+        Audit.event(event,
           account_id: updated_account.id,
           login: updated_account.login
         )

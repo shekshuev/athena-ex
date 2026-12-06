@@ -11786,3 +11786,48 @@ msgstr "Сообщения в этом чате доступны для чтен
 
 msgid "Too many login attempts. Try again in %{seconds} s."
 msgstr "Слишком много попыток входа. Повторите попытку через %{seconds} с."
+
+msgid "Recover access"
+msgstr "Восстановить доступ"
+
+msgid "Recovery code"
+msgstr "Код восстановления"
+
+msgid "Recovery codes"
+msgstr "Коды восстановления"
+
+msgid "Generate recovery codes"
+msgstr "Сгенерировать коды восстановления"
+
+msgid "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+msgstr "С помощью кода восстановления можно сбросить пароль. Выпуск новых кодов отзывает предыдущий набор."
+
+msgid "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+msgstr "Запишите эти коды и храните их в надёжном месте. Они показываются один раз. Каждый код можно использовать только один раз."
+
+msgid "Could not generate recovery codes. Check your password."
+msgstr "Не удалось создать коды восстановления. Проверьте пароль."
+
+msgid "Password updated. Sign in with your new password."
+msgstr "Пароль обновлён. Войдите с новым паролем."
+
+msgid "Passwords do not match."
+msgstr "Пароли не совпадают."
+
+msgid "The new password does not meet the requirements."
+msgstr "Новый пароль не соответствует требованиям."
+
+msgid "The recovery code or password reset session is invalid."
+msgstr "Код восстановления недействителен или срок смены пароля истёк."
+
+msgid "Set a new password"
+msgstr "Установите новый пароль"
+
+msgid "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+msgstr "Используйте не менее 8 символов, включая заглавную и строчную буквы, цифру и специальный символ."
+
+msgid "Back to profile"
+msgstr "Вернуться в профиль"
+
+msgid "Back to login"
+msgstr "Вернуться ко входу"

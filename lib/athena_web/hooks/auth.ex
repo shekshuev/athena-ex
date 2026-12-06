@@ -36,7 +36,13 @@ defmodule AthenaWeb.Hooks.Auth do
         {:cont, assign(socket, :current_user, nil)}
 
       account_id ->
-        case Identity.get_account(account_id, preload: [:role, :profile]) do
+        if connected?(socket) do
+          Phoenix.PubSub.subscribe(Athena.PubSub, "account_updates:#{account_id}")
+        end
+
+        version = session["account_session_version"] || 0
+
+        case Identity.get_session_account(account_id, version, preload: [:role, :profile]) do
           {:ok, %{status: :active} = account} ->
             maybe_connect_auth_events(socket, account)
 
@@ -91,12 +97,14 @@ defmodule AthenaWeb.Hooks.Auth do
   defp maybe_connect_auth_events(socket, account) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Athena.PubSub, "role_updates:#{account.role_id}")
-      Phoenix.PubSub.subscribe(Athena.PubSub, "account_updates:#{account.id}")
     end
   end
 
-  defp reload_user_on_event(event, socket) when event in [:role_updated, :account_updated] do
-    case Identity.get_account(socket.assigns.current_user.id, preload: [:role, :profile]) do
+  defp reload_user_on_event(event, socket)
+       when event in [:role_updated, :account_updated, :sessions_revoked] do
+    %{id: account_id, session_version: version} = socket.assigns.current_user
+
+    case Identity.get_session_account(account_id, version, preload: [:role, :profile]) do
       {:ok, %{status: :active} = fresh_account} ->
         socket = assign(socket, :current_user, fresh_account)
 
@@ -122,7 +130,7 @@ defmodule AthenaWeb.Hooks.Auth do
         {:halt, push_event(socket, "force_logout", %{})}
 
       {:error, :not_found} ->
-        {:halt, push_event(socket, "force_logout", %{})}
+        {:halt, redirect(socket, to: "/auth/login")}
     end
   end
 

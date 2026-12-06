@@ -3,6 +3,9 @@ defmodule AthenaWeb.LoginClientIP do
 
   import Plug.Conn, only: [get_req_header: 2]
 
+  @spec resolve(Plug.Conn.t()) :: :inet.ip_address()
+  def resolve(conn), do: resolve(conn, Application.get_env(:athena, :login_trusted_proxies, []))
+
   @spec resolve(Plug.Conn.t(), [:inet.ip_address()]) :: :inet.ip_address()
   def resolve(conn, trusted_proxies) do
     peer = normalize(conn.remote_ip)

@@ -17,8 +17,7 @@ defmodule AthenaWeb.SessionController do
   @spec create(Plug.Conn.t(), map()) :: Plug.Conn.t()
   def create(conn, %{"user" => %{"login" => login, "password" => password}})
       when is_binary(login) and is_binary(password) do
-    trusted_proxies = Application.get_env(:athena, :login_trusted_proxies, [])
-    remote_ip = LoginClientIP.resolve(conn, trusted_proxies)
+    remote_ip = LoginClientIP.resolve(conn)
 
     case Identity.authenticate(login, password, remote_ip) do
       {:ok, account} ->
@@ -30,7 +29,10 @@ defmodule AthenaWeb.SessionController do
             else: delete_session(conn, :permalink_return_to)
 
         conn
+        |> configure_session(renew: true)
         |> put_session(:account_id, account.id)
+        |> put_session(:account_session_version, account.session_version)
+        |> delete_session(:password_reset_token)
         |> put_flash(:info, gettext("Successfully logged in!"))
         |> redirect(to: return_to)
 

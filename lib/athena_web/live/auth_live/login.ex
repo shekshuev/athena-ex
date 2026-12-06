@@ -164,6 +164,10 @@ defmodule AthenaWeb.AuthLive.Login do
               <.icon name="hero-arrow-right-end-on-rectangle" class="size-5" />
             </button>
           </.form>
+
+          <.link href={~p"/auth/recovery"} class="link link-hover text-center text-sm">
+            {gettext("Recover access")}
+          </.link>
         </div>
       </div>
     </div>

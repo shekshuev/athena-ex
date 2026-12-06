@@ -11457,3 +11457,48 @@ msgstr "You can read messages in this chat. Sending is restricted by its setting
 
 msgid "Too many login attempts. Try again in %{seconds} s."
 msgstr "Too many login attempts. Try again in %{seconds} s."
+
+msgid "Recover access"
+msgstr "Recover access"
+
+msgid "Recovery code"
+msgstr "Recovery code"
+
+msgid "Recovery codes"
+msgstr "Recovery codes"
+
+msgid "Generate recovery codes"
+msgstr "Generate recovery codes"
+
+msgid "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+msgstr "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+
+msgid "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+msgstr "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+
+msgid "Could not generate recovery codes. Check your password."
+msgstr "Could not generate recovery codes. Check your password."
+
+msgid "Password updated. Sign in with your new password."
+msgstr "Password updated. Sign in with your new password."
+
+msgid "Passwords do not match."
+msgstr "Passwords do not match."
+
+msgid "The new password does not meet the requirements."
+msgstr "The new password does not meet the requirements."
+
+msgid "The recovery code or password reset session is invalid."
+msgstr "The recovery code or password reset session is invalid."
+
+msgid "Set a new password"
+msgstr "Set a new password"
+
+msgid "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+msgstr "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+
+msgid "Back to profile"
+msgstr "Back to profile"
+
+msgid "Back to login"
+msgstr "Back to login"

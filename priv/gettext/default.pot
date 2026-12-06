@@ -11735,3 +11735,48 @@ msgstr ""
 
 msgid "Too many login attempts. Try again in %{seconds} s."
 msgstr ""
+
+msgid "Recover access"
+msgstr ""
+
+msgid "Recovery code"
+msgstr ""
+
+msgid "Recovery codes"
+msgstr ""
+
+msgid "Generate recovery codes"
+msgstr ""
+
+msgid "Use a recovery code to reset your password. Generating new codes revokes the previous set."
+msgstr ""
+
+msgid "Write these codes down and keep them somewhere safe. This is the only time they are shown. Each code can be used once."
+msgstr ""
+
+msgid "Could not generate recovery codes. Check your password."
+msgstr ""
+
+msgid "Password updated. Sign in with your new password."
+msgstr ""
+
+msgid "Passwords do not match."
+msgstr ""
+
+msgid "The new password does not meet the requirements."
+msgstr ""
+
+msgid "The recovery code or password reset session is invalid."
+msgstr ""
+
+msgid "Set a new password"
+msgstr ""
+
+msgid "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+msgstr ""
+
+msgid "Back to profile"
+msgstr ""
+
+msgid "Back to login"
+msgstr ""

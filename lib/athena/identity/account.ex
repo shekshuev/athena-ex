@@ -36,6 +36,7 @@ defmodule Athena.Identity.Account do
     # Virtual field for password validation, not persisted to the database
     field :password, :string, virtual: true
     field :must_change_password, :boolean, default: false
+    field :session_version, :integer, default: 0
     field :failed_login_attempts, :integer, default: 0
     field :last_failed_at, :utc_datetime
     # When a `:temporary_blocked` status expires; nil for every other status.

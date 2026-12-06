@@ -1,0 +1,34 @@
+<div class="mx-auto my-auto w-full max-w-md p-4">
+  <div class="card bg-base-100 border border-base-300 rounded-sm">
+    <div class="card-body gap-4">
+      <h1 class="text-xl font-display font-bold">{gettext("Set a new password")}</h1>
+      <.form
+        for={@form}
+        id="reset-password-form"
+        action={~p"/auth/recovery/password"}
+        class="grid gap-3"
+      >
+        <.input
+          field={@form[:password]}
+          type="password"
+          label={gettext("New Password")}
+          autocomplete="new-password"
+          required
+        />
+        <.input
+          field={@form[:password_confirmation]}
+          type="password"
+          label={gettext("Confirm New Password")}
+          autocomplete="new-password"
+          required
+        />
+        <p class="text-sm text-base-content/70">
+          {gettext(
+            "Use at least 8 characters, including an uppercase letter, a lowercase letter, a number, and a special character."
+          )}
+        </p>
+        <.button type="submit" variant="primary">{gettext("Update password")}</.button>
+      </.form>
+    </div>
+  </div>
+</div>
