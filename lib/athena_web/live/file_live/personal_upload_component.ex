@@ -50,7 +50,7 @@ defmodule AthenaWeb.FileLive.PersonalUploadComponent do
   end
 
   def handle_event("save", _params, socket) do
-    user_id = socket.assigns.current_user.id
+    user = socket.assigns.current_user
 
     results =
       consume_uploaded_entries(socket, :media, fn meta, entry ->
@@ -59,12 +59,10 @@ defmodule AthenaWeb.FileLive.PersonalUploadComponent do
           "key" => meta.key,
           "original_name" => entry.client_name,
           "mime_type" => entry.client_type,
-          "size" => entry.client_size,
-          "context" => "personal",
-          "owner_id" => user_id
+          "size" => entry.client_size
         }
 
-        case Media.create_file(file_attrs) do
+        case Media.create_personal_file(user, file_attrs) do
           {:ok, file} -> {:ok, {:ok, file}}
           {:error, err} -> {:ok, {:error, err}}
         end

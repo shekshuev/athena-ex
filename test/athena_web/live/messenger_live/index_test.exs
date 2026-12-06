@@ -17,6 +17,98 @@ defmodule AthenaWeb.MessengerLive.IndexTest do
     %{conn: conn, alice: alice, bob: bob, conversation: conversation}
   end
 
+  test "a visible message clears the menu badge immediately and reaches the sender", %{
+    conn: conn,
+    alice: alice,
+    bob: bob,
+    conversation: conversation
+  } do
+    {:ok, first} = Messaging.post_message(alice, conversation, %{"body" => "first"})
+    {:ok, second} = Messaging.post_message(alice, conversation, %{"body" => "second"})
+
+    {:ok, sender, _html} = live(conn, ~p"/messenger/#{conversation.id}")
+    assert has_element?(sender, ~s(#receipt-#{first.id}[data-status="sent"]))
+
+    bob_conn = build_conn() |> init_test_session(%{"account_id" => bob.id})
+    {:ok, receiver, _html} = live(bob_conn, ~p"/messenger/#{conversation.id}")
+
+    assert has_element?(receiver, "#messenger-unread-badge")
+    assert has_element?(receiver, "#read-divider")
+
+    assert has_element?(
+             receiver,
+             ~s(.chat-start time[datetime="#{DateTime.to_iso8601(first.inserted_at)}"])
+           )
+
+    seen(receiver, conversation, first)
+    assert has_element?(sender, ~s(#receipt-#{first.id}[data-status="read"]))
+    assert has_element?(sender, ~s(#receipt-#{second.id}[data-status="sent"]))
+    assert has_element?(receiver, "#messenger-unread-badge")
+
+    seen(receiver, conversation, second)
+    assert has_element?(sender, ~s(#receipt-#{second.id}[data-status="read"]))
+    refute has_element?(receiver, "#messenger-unread-badge")
+
+    {:ok, dashboard, _html} = live(bob_conn, ~p"/dashboard")
+    refute has_element?(dashboard, "#messenger-unread-badge")
+  end
+
+  test "typing is tracked in the conversation and cleared on send", %{
+    conn: conn,
+    alice: alice,
+    conversation: conversation
+  } do
+    {:ok, view, _html} = live(conn, ~p"/messenger/#{conversation.id}")
+    topic = "conversation:#{conversation.id}"
+    Phoenix.PubSub.subscribe(Athena.PubSub, topic)
+
+    view
+    |> form("#composer-#{conversation.id}")
+    |> render_change(%{"body" => "hello"})
+
+    assert_receive %{topic: ^topic, event: "presence_diff", payload: %{joins: joins}}, 1000
+    assert Map.has_key?(joins, alice.id)
+
+    view
+    |> form("#composer-#{conversation.id}")
+    |> render_submit(%{"body" => "hello"})
+
+    assert_receive %{topic: ^topic, event: "presence_diff", payload: %{leaves: leaves}}, 1000
+    assert Map.has_key?(leaves, alice.id)
+  end
+
+  defp seen(view, conversation, message) do
+    view
+    |> element("#thread-#{conversation.id}")
+    |> render_hook("messages_seen", %{
+      "conversation_id" => conversation.id,
+      "message_id" => message.id
+    })
+  end
+
+  test "the chat header opens a roster with links to member profiles", %{conn: conn, alice: alice} do
+    cohort = insert(:cohort)
+    member = insert(:account)
+    outsider = insert(:account)
+    {:ok, conversation} = Messaging.ensure_cohort_conversation(cohort)
+    :ok = Messaging.add_cohort_participant(cohort.id, alice.id)
+    :ok = Messaging.add_cohort_participant(cohort.id, member.id)
+
+    {:ok, view, _html} = live(conn, ~p"/messenger/#{conversation.id}")
+    dialog = "#chat-info-#{conversation.id}"
+
+    refute has_element?(view, dialog)
+    view |> element("#chat-info-trigger-#{conversation.id}") |> render_click()
+
+    assert has_element?(view, ~s(#{dialog} a[href="/profile/#{alice.id}"]))
+    assert has_element?(view, ~s(#{dialog} a[href="/profile/#{member.id}"]))
+    refute has_element?(view, ~s(#{dialog} a[href="/profile/#{outsider.id}"]))
+    assert Messaging.list_participant_accounts(outsider, conversation) == []
+
+    view |> element("#chat-info-close-#{conversation.id}") |> render_click()
+    refute has_element?(view, dialog)
+  end
+
   describe "Sender display (name, avatar, profile link)" do
     test "every message shows the sender's display name and links to their profile", %{
       conn: conn,

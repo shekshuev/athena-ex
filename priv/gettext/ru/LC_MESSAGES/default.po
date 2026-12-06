@@ -11658,3 +11658,128 @@ msgstr "Квота личных файлов по умолчанию (МиБ)"
 #: lib/athena_web/live/admin_live/settings.ex:86
 msgid "Applies to accounts whose role has no custom file quota."
 msgstr "Применяется к пользователям, для ролей которых не задана квота."
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Read"
+msgstr "Прочитано"
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Sent"
+msgstr "Отправлено"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Chat info"
+msgstr "Информация о чате"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Participants"
+msgstr "Участники"
+
+msgid "Maximum chat attachment size (MiB)"
+msgstr "Максимальный размер вложения в чате (МиБ)"
+
+msgid "Too many attachments."
+msgstr "Слишком много вложений."
+
+msgid "Attachment upload failed. Try again."
+msgstr "Не удалось загрузить вложение. Попробуйте ещё раз."
+
+msgid "An attachment is unavailable. Remove it and try again."
+msgstr "Вложение недоступно. Уберите его и попробуйте ещё раз."
+
+msgid "Attach files"
+msgstr "Прикрепить файлы"
+
+msgid "Choose from My Files"
+msgstr "Выбрать из «Моих файлов»"
+
+msgid "Send message"
+msgstr "Отправить сообщение"
+
+msgid "%{size} per attachment"
+msgstr "До %{size} на вложение"
+
+msgid "Manage files"
+msgstr "Управление файлами"
+
+msgid "Remove attachment"
+msgstr "Убрать вложение"
+
+msgid "Attachment deleted"
+msgstr "Вложение удалено"
+
+msgid "Chat attachments"
+msgstr "Вложения из чатов"
+
+msgid "Open message"
+msgstr "Открыть сообщение"
+
+msgid "Files you send in chats will appear here."
+msgstr "Здесь появятся файлы, отправленные вами в чатах."
+
+msgid "Deleting this file frees storage and removes it from every message where it was attached."
+msgstr "Файл исчезнет из всех сообщений, к которым был прикреплён. Место в хранилище освободится."
+
+msgid "Could not delete the message."
+msgstr "Не удалось удалить сообщение."
+
+msgid "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
+msgstr "Удалить сообщение? Файлы, загруженные в чат, тоже удалятся, если больше нигде не используются."
+
+msgid "Direct messages"
+msgstr "Личные сообщения"
+
+msgid "Everyone"
+msgstr "Всем"
+
+msgid "Within learning groups"
+msgstr "В рамках учебных групп"
+
+msgid "Between students and their instructors"
+msgstr "Между обучающимися и их преподавателями"
+
+msgid "Controls who can send direct messages. Disabling the messenger also blocks access to group chats."
+msgstr "Определяет, кто может отправлять личные сообщения. Отключение мессенджера также закрывает доступ к групповым чатам."
+
+msgid "Direct messaging is restricted by the administrator."
+msgstr "Администратор ограничил отправку личных сообщений."
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Earlier messages"
+msgstr "Предыдущие сообщения"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Later messages"
+msgstr "Следующие сообщения"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Latest messages"
+msgstr "К последним сообщениям"
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "New messages: %{count}"
+msgstr "Новых сообщений: %{count}"
+
+msgid "Chat settings"
+msgstr "Настройки чата"
+
+msgid "Chat settings saved."
+msgstr "Настройки чата сохранены."
+
+msgid "Who can write in the chat"
+msgstr "Кто может писать в чате"
+
+msgid "All participants"
+msgstr "Все участники"
+
+msgid "Coaches only"
+msgstr "Только тренеры"
+
+msgid "Instructors only"
+msgstr "Только преподаватели"
+
+msgid "You do not have permission to change these chat settings."
+msgstr "У вас нет прав на изменение настроек этого чата."
+
+msgid "You can read messages in this chat. Sending is restricted by its settings."
+msgstr "Сообщения в этом чате доступны для чтения. Отправка ограничена настройками чата."

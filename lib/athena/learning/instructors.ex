@@ -135,6 +135,7 @@ defmodule Athena.Learning.Instructors do
       instructor
       |> Instructor.changeset(attrs)
       |> Repo.update()
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       {:error, :forbidden}
     end
@@ -147,7 +148,9 @@ defmodule Athena.Learning.Instructors do
           {:ok, Instructor.t()} | {:error, Ecto.Changeset.t() | atom()}
   def delete_instructor(user, %Instructor{} = instructor) do
     if Identity.can?(user, "instructors.delete", instructor) do
-      Repo.delete(instructor)
+      instructor
+      |> Repo.delete()
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       {:error, :forbidden}
     end

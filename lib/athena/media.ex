@@ -5,9 +5,9 @@ defmodule Athena.Media do
 
   alias Athena.Media.Delivery
   import Ecto.Query
-  alias Athena.{Repo, SystemSettings}
+  alias Athena.{Messaging, Repo, SystemSettings}
   alias Athena.Audit
-  alias Athena.Media.{File, FileShare, Quota}
+  alias Athena.Media.{Chat, File, FileShare, Quota}
   alias Athena.Identity.{Acl, Account, Role}
 
   @kb 1024
@@ -18,6 +18,16 @@ defmodule Athena.Media do
   defdelegate harden_storage!(opts \\ []), to: Athena.Media.Storage, as: :harden!
   defdelegate verify_storage!(bucket), to: Athena.Media.Storage, as: :verify!
   defdelegate audit_link_records(fetch), to: Athena.Media.Links, as: :scan
+
+  defdelegate chat_attachment_count_limit(), to: Chat, as: :max_attachments
+  defdelegate store_chat_upload(user, path, filename), to: Chat, as: :store_upload
+  defdelegate list_attachable_files(user, params), to: Chat, as: :list_available
+  defdelegate get_attachable_file(user, id), to: Chat, as: :get_available
+  defdelegate attach_chat_files(user, ids), to: Chat, as: :attach
+  defdelegate discard_chat_upload(owner_id, id), to: Chat, as: :discard
+  defdelegate expire_chat_uploads(cutoff), to: Chat, as: :expire_uploads
+  defdelegate expire_orphaned_chat_files(cutoff), to: Chat, as: :expire_orphans
+  defdelegate retire_unused_chat_files(owner_id, ids), to: Chat, as: :retire_unused
 
   @doc "Reports records containing direct storage links, without changing data or exposing signed URLs."
   def audit_storage_links do
@@ -57,6 +67,28 @@ defmodule Athena.Media do
     File
     |> where([f], f.owner_id == ^user.id and f.context == :personal)
     |> Flop.validate_and_run(params, for: File)
+  end
+
+  @doc "Lists the viewer's files uploaded to or attached in chats."
+  def list_chat_files(user, params) do
+    attached_ids = Messaging.sent_attachment_file_ids(user)
+
+    File
+    |> where([f], f.owner_id == ^user.id)
+    |> where(
+      [f],
+      f.context == :chat or (f.context == :personal and f.id in subquery(attached_ids))
+    )
+    |> Flop.validate_and_run(params, for: File)
+  end
+
+  @doc "Loads active file metadata for the owning context's attachments."
+  def chat_files_by_id([]), do: %{}
+
+  def chat_files_by_id(ids) do
+    from(f in File, where: f.id in ^ids and f.context in [:personal, :chat])
+    |> Repo.all()
+    |> Map.new(&{&1.id, &1})
   end
 
   @doc """
@@ -159,7 +191,8 @@ defmodule Athena.Media do
     |> MapSet.new()
   end
 
-  defp owns_file?(user, %File{owner_id: owner_id}), do: user.id == owner_id
+  defp owns_file?(user, %File{owner_id: owner_id, context: :personal}), do: user.id == owner_id
+  defp owns_file?(_user, _file), do: false
 
   @doc """
   Formats a byte count as a human-readable string (e.g. "12.4 MB").
@@ -187,7 +220,7 @@ defmodule Athena.Media do
         from f in File,
           join: a in Account,
           on: a.id == f.owner_id,
-          where: f.context == :personal,
+          where: f.context in [:personal, :chat, :chat_pending, :chat_uploading],
           group_by: a.role_id,
           select: %{role_id: a.role_id, used: sum(f.size)}
 
@@ -248,7 +281,11 @@ defmodule Athena.Media do
 
     used =
       File
-      |> where([f], f.owner_id == ^owner_id and f.context == :personal)
+      |> where(
+        [f],
+        f.owner_id == ^owner_id and
+          f.context in [:personal, :chat, :chat_pending, :chat_uploading]
+      )
       |> select([f], sum(f.size))
       |> Repo.one()
       |> case do
@@ -468,6 +505,44 @@ defmodule Athena.Media do
     end
   end
 
+  @doc "Records a successful personal upload against the same quota as chat attachments."
+  def create_personal_file(user, attrs) do
+    attrs = Map.merge(attrs, %{"owner_id" => user.id, "context" => "personal"})
+
+    case create_quota_file(user, attrs) do
+      {:error, :quota_exceeded} = error ->
+        bucket = Map.fetch!(attrs, "bucket")
+        key = Map.fetch!(attrs, "key")
+
+        if is_nil(Repo.get_by(File, bucket: bucket, key: key)) do
+          ExAws.S3.delete_object(bucket, key) |> ExAws.request()
+        end
+
+        error
+
+      result ->
+        result
+    end
+  end
+
+  @doc false
+  def create_quota_file(user, attrs) do
+    size = Map.get(attrs, :size) || Map.fetch!(attrs, "size")
+
+    Repo.transaction(fn ->
+      Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+        "media-quota:" <> user.id
+      ])
+
+      with :ok <- check_quota(user.id, user.role_id, size),
+           {:ok, file} <- create_file(attrs) do
+        file
+      else
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
+  end
+
   @doc """
   Persists file metadata into the database after a successful S3 upload.
   """
@@ -482,24 +557,88 @@ defmodule Athena.Media do
     )
   end
 
-  @doc """
-  Deletes a file from the database and physically removes it from S3.
-  """
+  @doc "Deletes file metadata and removes the backing object."
   @spec delete_file(File.t()) :: {:ok, File.t()} | {:error, term()}
-  def delete_file(%File{} = file) do
+  def delete_file(%File{context: :chat} = file), do: delete_file_in_background(file)
+
+  def delete_file(%File{context: :personal} = file) do
+    if Messaging.file_attached?(file.id) do
+      delete_file_in_background(file)
+    else
+      delete_file_immediately(file)
+    end
+  end
+
+  def delete_file(%File{} = file), do: delete_file_immediately(file)
+
+  defp delete_file_in_background(file) do
+    case Repo.transaction(fn -> delete_locked_file(file.id) end) do
+      {:ok, nil} ->
+        {:ok, file}
+
+      {:ok, deleted} ->
+        notify_chat_files_changed(deleted.owner_id)
+        {:ok, announce_file_deleted(deleted)}
+
+      error ->
+        error
+    end
+  end
+
+  defp delete_locked_file(id) do
+    case Repo.one(from(f in File, where: f.id == ^id, lock: "FOR UPDATE")) do
+      nil ->
+        nil
+
+      current ->
+        case queue_object_deletion(current) do
+          {:ok, deleted} -> deleted
+          {:error, reason} -> Repo.rollback(reason)
+        end
+    end
+  end
+
+  @doc false
+  # The caller holds the row lock and owns the transaction.
+  def queue_object_deletion(%File{} = file) do
+    job = Athena.Workers.DeleteMediaObject.new(%{bucket: file.bucket, key: file.key})
+
+    with {:ok, deleted} <- Repo.delete(file),
+         {:ok, _job} <- Oban.insert(job) do
+      {:ok, deleted}
+    end
+  end
+
+  defp delete_file_immediately(file) do
     case ExAws.S3.delete_object(file.bucket, file.key) |> ExAws.request() do
       {:ok, _} ->
-        file
-        |> Repo.delete()
-        |> Audit.on_ok(
-          "media.file_deleted",
-          &[file_id: &1.id, context: &1.context, owner_id: &1.owner_id]
-        )
+        case Repo.delete(file) do
+          {:ok, deleted} -> {:ok, announce_file_deleted(deleted)}
+          error -> error
+        end
 
       error ->
         Audit.error("media.file_delete_failed", file_id: file.id, reason: inspect(error))
         error
     end
+  end
+
+  @doc false
+  def announce_file_deleted(file) do
+    Audit.event("media.file_deleted",
+      file_id: file.id,
+      context: file.context,
+      owner_id: file.owner_id
+    )
+
+    if file.context in [:personal, :chat], do: Messaging.notify_attachment_deleted(file.id)
+
+    file
+  end
+
+  @doc false
+  def notify_chat_files_changed(owner_id) do
+    Phoenix.PubSub.broadcast(Athena.PubSub, "files:#{owner_id}", {:chat_files_changed, owner_id})
   end
 
   @doc """

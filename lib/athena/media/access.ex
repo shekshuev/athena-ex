@@ -1,7 +1,7 @@
 defmodule Athena.Media.Access do
   @moduledoc "Download authorization, delegated to each resource's owning context."
 
-  alias Athena.{Content, Learning, Media}
+  alias Athena.{Content, Learning, Media, Messaging}
 
   def allowed?(%{status: :active} = user, key) when is_binary(key) do
     valid_key?(key) and authorized?(user, key)
@@ -9,20 +9,25 @@ defmodule Athena.Media.Access do
 
   def allowed?(_user, _key), do: false
 
-  defp authorized?(user, key) do
-    case Media.get_file_by_key(key) do
-      %{context: :personal} = file ->
-        Media.can_download_personal_file?(user.id, file)
+  defp authorized?(user, key), do: authorize_file(Media.get_file_by_key(key), user, key)
 
-      %{context: :avatar} ->
-        true
+  defp authorize_file(%{context: :personal} = file, user, _key) do
+    Media.can_download_personal_file?(user.id, file) or
+      Messaging.can_download_attachment?(user, file.id)
+  end
 
-      %{owner_id: owner_id} when owner_id == user.id ->
-        true
+  defp authorize_file(%{context: :chat, owner_id: owner_id, id: id}, user, _key),
+    do: owner_id == user.id or Messaging.can_download_attachment?(user, id)
 
-      _ ->
-        own_pending_upload?(user, key) or resource_access?(user, key)
-    end
+  defp authorize_file(%{context: context}, _user, _key)
+       when context in [:chat_pending, :chat_uploading], do: false
+
+  defp authorize_file(%{context: :avatar}, _user, _key), do: true
+  defp authorize_file(%{owner_id: id}, %{id: id}, _key), do: true
+
+  defp authorize_file(_file, user, key) do
+    not String.starts_with?(key, "chat/") and
+      (own_pending_upload?(user, key) or resource_access?(user, key))
   end
 
   defp resource_access?(user, key) do

@@ -11607,3 +11607,128 @@ msgstr ""
 #: lib/athena_web/live/admin_live/settings.ex:86
 msgid "Applies to accounts whose role has no custom file quota."
 msgstr ""
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Read"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/message_component.ex
+msgid "Sent"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Chat info"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Participants"
+msgstr ""
+
+msgid "Maximum chat attachment size (MiB)"
+msgstr ""
+
+msgid "Too many attachments."
+msgstr ""
+
+msgid "Attachment upload failed. Try again."
+msgstr ""
+
+msgid "An attachment is unavailable. Remove it and try again."
+msgstr ""
+
+msgid "Attach files"
+msgstr ""
+
+msgid "Choose from My Files"
+msgstr ""
+
+msgid "Send message"
+msgstr ""
+
+msgid "%{size} per attachment"
+msgstr ""
+
+msgid "Manage files"
+msgstr ""
+
+msgid "Remove attachment"
+msgstr ""
+
+msgid "Attachment deleted"
+msgstr ""
+
+msgid "Chat attachments"
+msgstr ""
+
+msgid "Open message"
+msgstr ""
+
+msgid "Files you send in chats will appear here."
+msgstr ""
+
+msgid "Deleting this file frees storage and removes it from every message where it was attached."
+msgstr ""
+
+msgid "Could not delete the message."
+msgstr ""
+
+msgid "Delete this message? Files uploaded to chat will also be deleted if they are no longer used."
+msgstr ""
+
+msgid "Direct messages"
+msgstr ""
+
+msgid "Everyone"
+msgstr ""
+
+msgid "Within learning groups"
+msgstr ""
+
+msgid "Between students and their instructors"
+msgstr ""
+
+msgid "Controls who can send direct messages. Disabling the messenger also blocks access to group chats."
+msgstr ""
+
+msgid "Direct messaging is restricted by the administrator."
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Earlier messages"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Later messages"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "Latest messages"
+msgstr ""
+
+#: lib/athena_web/live/messenger_live/thread_component.ex
+msgid "New messages: %{count}"
+msgstr ""
+
+msgid "Chat settings"
+msgstr ""
+
+msgid "Chat settings saved."
+msgstr ""
+
+msgid "Who can write in the chat"
+msgstr ""
+
+msgid "All participants"
+msgstr ""
+
+msgid "Coaches only"
+msgstr ""
+
+msgid "Instructors only"
+msgstr ""
+
+msgid "You do not have permission to change these chat settings."
+msgstr ""
+
+msgid "You can read messages in this chat. Sending is restricted by its settings."
+msgstr ""

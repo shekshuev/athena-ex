@@ -18,6 +18,7 @@ defmodule AthenaWeb.MessengerLive.ConversationListComponent do
       <div class="h-16 flex items-center justify-between px-4 border-b border-base-300 shrink-0">
         <h1 class="text-lg font-display font-bold">{gettext("Messenger")}</h1>
         <.icon_button
+          :if={@direct_message_mode != :disabled}
           icon="hero-pencil-square"
           label={gettext("New Message")}
           variant="primary"
@@ -150,6 +151,9 @@ defmodule AthenaWeb.MessengerLive.ConversationListComponent do
   defp preview_text(%{last_message: %{deleted_at: deleted_at}}, _subtitle)
        when not is_nil(deleted_at),
        do: gettext("Message deleted")
+
+  defp preview_text(%{last_message: %{kind: :attachment, body: ""}}, _subtitle),
+    do: gettext("Attachment")
 
   defp preview_text(%{last_message: message}, _subtitle) do
     sender_prefix =

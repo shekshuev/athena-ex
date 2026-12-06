@@ -8,16 +8,21 @@ defmodule AthenaWeb.FileLive.Index do
   """
   use AthenaWeb, :live_view
 
-  alias Athena.Media
+  alias Athena.{Media, Messaging}
   alias AthenaWeb.FileLive.{FileShareComponent, PersonalUploadComponent}
 
   @impl true
   def mount(_params, _session, socket) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(Athena.PubSub, "files:#{socket.assigns.current_user.id}")
+    end
+
     {:ok,
      socket
      |> assign(
        show_upload: false,
        file_to_delete: nil,
+       delete_chat_warning?: false,
        file_to_share: nil,
        shared_file_ids: MapSet.new()
      )
@@ -26,7 +31,7 @@ defmodule AthenaWeb.FileLive.Index do
 
   @impl true
   def handle_params(params, _url, socket) do
-    tab = if Map.get(params, "tab") == "shared", do: :shared, else: :mine
+    tab = selected_tab(params["tab"])
     search = Map.get(params, "search", "")
 
     flop_params =
@@ -42,6 +47,7 @@ defmodule AthenaWeb.FileLive.Index do
       case tab do
         :mine -> Media.list_personal_files(socket.assigns.current_user, flop_params)
         :shared -> Media.list_shared_with_me_files(socket.assigns.current_user, flop_params)
+        :chat -> Media.list_chat_files(socket.assigns.current_user, chat_sort(flop_params))
       end
 
     case result do
@@ -51,12 +57,30 @@ defmodule AthenaWeb.FileLive.Index do
          |> assign(meta: meta, search: search, tab: tab)
          |> assign_usage()
          |> assign_shared_file_ids(tab, files)
+         |> assign_chat_sources(tab, files)
          |> stream(:files, files, reset: true)}
 
       {:error, _meta} ->
         {:noreply, push_patch(socket, to: ~p"/files")}
     end
   end
+
+  defp selected_tab("shared"), do: :shared
+  defp selected_tab("chat"), do: :chat
+  defp selected_tab(_), do: :mine
+
+  defp chat_sort(params) do
+    params
+    |> Map.put_new("order_by", ["size"])
+    |> Map.put_new("order_directions", ["desc"])
+  end
+
+  defp assign_chat_sources(socket, :chat, files) do
+    user = socket.assigns.current_user
+    assign(socket, :chat_sources, Messaging.attachment_sources(user, Enum.map(files, & &1.id)))
+  end
+
+  defp assign_chat_sources(socket, _tab, _files), do: assign(socket, :chat_sources, %{})
 
   # Only the "mine" tab shows the "Shared" badge - files on the "shared"
   # tab already aren't the viewer's own, sharing status isn't relevant there.
@@ -65,7 +89,8 @@ defmodule AthenaWeb.FileLive.Index do
     assign(socket, :shared_file_ids, ids)
   end
 
-  defp assign_shared_file_ids(socket, :shared, _files), do: socket
+  defp assign_shared_file_ids(socket, _tab, _files),
+    do: assign(socket, :shared_file_ids, MapSet.new())
 
   defp assign_usage(socket) do
     %{id: id, role_id: role_id} = socket.assigns.current_user
@@ -95,8 +120,13 @@ defmodule AthenaWeb.FileLive.Index do
     current_user = socket.assigns.current_user
 
     case Media.get_file(id) do
-      %{owner_id: owner_id} = file when owner_id == current_user.id ->
-        {:noreply, assign(socket, file_to_delete: file)}
+      %{owner_id: owner_id, context: context} = file
+      when owner_id == current_user.id and context in [:personal, :chat] ->
+        {:noreply,
+         assign(socket,
+           file_to_delete: file,
+           delete_chat_warning?: Messaging.file_attached?(file.id)
+         )}
 
       _ ->
         {:noreply,
@@ -114,7 +144,7 @@ defmodule AthenaWeb.FileLive.Index do
     current_user = socket.assigns.current_user
 
     case Media.get_file(id) do
-      %{owner_id: owner_id} = file when owner_id == current_user.id ->
+      %{owner_id: owner_id, context: :personal} = file when owner_id == current_user.id ->
         {:noreply, assign(socket, file_to_share: file)}
 
       _ ->
@@ -152,6 +182,15 @@ defmodule AthenaWeb.FileLive.Index do
          socket
          |> put_flash(:error, gettext("Failed to delete file"))
          |> assign(file_to_delete: nil)}
+    end
+  end
+
+  @impl true
+  def handle_info({:chat_files_changed, owner_id}, socket) do
+    if owner_id == socket.assigns.current_user.id do
+      handle_params(build_query_params(socket.assigns, %{}), nil, socket)
+    else
+      {:noreply, socket}
     end
   end
 
@@ -255,7 +294,7 @@ defmodule AthenaWeb.FileLive.Index do
         </.button>
       </div>
 
-      <div :if={@tab == :mine} class="bg-base-100 border border-base-300 rounded-lg p-4">
+      <div :if={@tab in [:mine, :chat]} class="bg-base-100 border border-base-300 rounded-lg p-4">
         <div class="flex justify-between text-sm font-bold mb-2">
           <span>{gettext("Storage used")}</span>
           <span class="text-base-content/70">
@@ -278,6 +317,13 @@ defmodule AthenaWeb.FileLive.Index do
           class={["tab", @tab == :mine && "tab-active"]}
         >
           {gettext("My files")}
+        </.link>
+        <.link
+          navigate={~p"/files?tab=chat"}
+          role="tab"
+          class={["tab", @tab == :chat && "tab-active"]}
+        >
+          {gettext("Chat attachments")}
         </.link>
         <.link
           navigate={~p"/files?tab=shared"}
@@ -338,7 +384,7 @@ defmodule AthenaWeb.FileLive.Index do
                 label={gettext("Share")}
               />
               <.icon_button
-                :if={@tab == :mine}
+                :if={@tab in [:mine, :chat]}
                 type="button"
                 phx-click="delete_click"
                 phx-value-id={file.id}
@@ -366,6 +412,16 @@ defmodule AthenaWeb.FileLive.Index do
             </div>
             <div class="text-xs font-medium text-base-content/50 uppercase tracking-wider">
               {Media.format_bytes(file.size)} · {TimeZones.format(file.inserted_at, "%d.%m.%Y")}
+              <% source = Map.get(@chat_sources, file.id) %>
+              <.link
+                :if={source}
+                navigate={
+                  source && ~p"/messenger/#{source.conversation_id}?message=#{source.message_id}"
+                }
+                class="link link-primary mt-2 inline-block text-xs"
+              >
+                {gettext("Open message")}
+              </.link>
             </div>
           </div>
         </div>
@@ -375,7 +431,12 @@ defmodule AthenaWeb.FileLive.Index do
         :if={@meta.total_count == 0}
         icon="hero-folder-open"
         title={gettext("No files yet")}
-        description={gettext("Upload your first file to get started.")}
+        description={
+          if(@tab == :chat,
+            do: gettext("Files you send in chats will appear here."),
+            else: gettext("Upload your first file to get started.")
+          )
+        }
       />
 
       <div class="flex justify-end">
@@ -395,7 +456,13 @@ defmodule AthenaWeb.FileLive.Index do
         show={@file_to_delete != nil}
         title={gettext("Delete File")}
         description={
-          gettext("Are you sure you want to delete this file? This action cannot be undone.")
+          if @tab == :chat or @delete_chat_warning? do
+            gettext(
+              "Deleting this file frees storage and removes it from every message where it was attached."
+            )
+          else
+            gettext("Are you sure you want to delete this file? This action cannot be undone.")
+          end
         }
         confirm_label={gettext("Delete")}
         danger={true}
@@ -451,7 +518,7 @@ defmodule AthenaWeb.FileLive.Index do
       |> Enum.map(&to_string/1)
 
     %{
-      "tab" => if(assigns.tab == :shared, do: "shared", else: nil),
+      "tab" => if(assigns.tab != :mine, do: to_string(assigns.tab)),
       "search" => assigns.search,
       "page" => meta.current_page,
       "page_size" => meta.page_size,

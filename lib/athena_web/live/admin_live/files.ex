@@ -14,7 +14,7 @@ defmodule AthenaWeb.AdminLive.Files do
 
   on_mount {AthenaWeb.Hooks.Permission, "files.read"}
 
-  @contexts ~w(personal avatar course_material submission)
+  @contexts ~w(personal avatar course_material submission chat)
 
   @impl true
   def mount(_params, _session, socket) do
@@ -117,7 +117,10 @@ defmodule AthenaWeb.AdminLive.Files do
           |> stream_delete(:files, file)
           |> assign(file_to_delete: nil)
 
-        socket = if file.context == :personal, do: assign_role_quotas(socket), else: socket
+        socket =
+          if file.context in [:personal, :chat, :chat_pending, :chat_uploading],
+            do: assign_role_quotas(socket),
+            else: socket
 
         {:noreply, socket}
 
@@ -350,6 +353,7 @@ defmodule AthenaWeb.AdminLive.Files do
   defp context_label("avatar"), do: gettext("Avatar")
   defp context_label("course_material"), do: gettext("Course Material")
   defp context_label("submission"), do: gettext("Submission")
+  defp context_label("chat"), do: gettext("Chat attachments")
   defp context_label(other), do: other
 
   @doc false

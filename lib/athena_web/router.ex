@@ -166,6 +166,7 @@ defmodule AthenaWeb.Router do
         live "/cohorts", Cohorts, :index
         live "/cohorts/new", Cohorts, :new
         live "/cohorts/:id", CohortDetails, :index
+        live "/cohorts/:id/settings/chat", CohortDetails, :chat_settings
         live "/cohorts/:id/add_student", CohortDetails, :add_student
         live "/cohorts/:id/enroll_course", CohortDetails, :enroll_course
         live "/cohorts/:id/edit", Cohorts, :edit
@@ -177,6 +178,7 @@ defmodule AthenaWeb.Router do
         live "/teams", Teams, :index
         live "/teams/new", Teams, :new
         live "/teams/:id", CohortDetails, :index
+        live "/teams/:id/settings/chat", CohortDetails, :chat_settings
         live "/teams/:id/add_student", CohortDetails, :add_student
         live "/teams/:id/enroll_course", CohortDetails, :enroll_course
         live "/teams/:id/edit", Teams, :edit

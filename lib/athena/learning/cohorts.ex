@@ -130,6 +130,7 @@ defmodule Athena.Learning.Cohorts do
         "cohort.created",
         &[cohort_id: &1.id, type: &1.type, name: &1.name, by: user.id]
       )
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       Audit.warning("cohort.create_refused", by: user.id)
       {:error, :forbidden}
@@ -178,9 +179,38 @@ defmodule Athena.Learning.Cohorts do
         "cohort.updated",
         &[cohort_id: &1.id, type: &1.type, name: &1.name, by: user.id]
       )
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       Audit.warning("cohort.update_refused", cohort_id: cohort.id, by: user.id)
       {:error, :forbidden}
+    end
+  end
+
+  @doc "Changes chat settings for a group the user is allowed to manage."
+  def update_cohort_chat_settings(user, %Cohort{id: id}, attrs) do
+    with %Cohort{} = cohort <- Repo.get(Cohort, id),
+         true <- can_manage_cohort_processes?(user, cohort) do
+      cohort
+      |> Cohort.chat_settings_changeset(attrs)
+      |> Repo.update()
+      |> Audit.on_ok(
+        "cohort.chat_settings_updated",
+        &[cohort_id: &1.id, mode: &1.chat_mode, by: user.id]
+      )
+      |> Athena.Learning.notify_messaging_contacts_changed()
+    else
+      _ -> {:error, :forbidden}
+    end
+  end
+
+  @doc "Checks who may write in the group's chat using the current settings."
+  def cohort_chat_sending_allowed?(_account_id, nil), do: false
+
+  def cohort_chat_sending_allowed?(account_id, cohort_id) do
+    case Repo.one(from(c in Cohort, where: c.id == ^cohort_id, select: c.chat_mode)) do
+      :participants -> true
+      :instructors -> instructor_of_cohort?(account_id, cohort_id)
+      _ -> false
     end
   end
 
@@ -241,6 +271,7 @@ defmodule Athena.Learning.Cohorts do
       cohort
       |> Repo.delete()
       |> Audit.on_ok("cohort.deleted", &[cohort_id: &1.id, type: &1.type, by: user.id])
+      |> Athena.Learning.notify_messaging_contacts_changed()
     else
       Audit.warning("cohort.delete_refused", cohort_id: cohort.id, by: user.id)
       {:error, :forbidden}
@@ -419,6 +450,7 @@ defmodule Athena.Learning.Cohorts do
         "cohort.student_added",
         &[cohort_id: &1.cohort_id, account_id: &1.account_id, by: user.id]
       )
+      |> Athena.Learning.notify_messaging_contacts_changed()
     end
   end
 
@@ -531,7 +563,7 @@ defmodule Athena.Learning.Cohorts do
             by: user.id
           )
 
-          result
+          Athena.Learning.notify_messaging_contacts_changed(result)
 
         error ->
           error
@@ -580,13 +612,16 @@ defmodule Athena.Learning.Cohorts do
   """
   @spec list_instructed_cohort_ids(String.t()) :: [String.t()]
   def list_instructed_cohort_ids(account_id) do
+    instructed_cohort_ids(account_id) |> Repo.all()
+  end
+
+  defp instructed_cohort_ids(account_id) do
     from(ci in CohortInstructor,
       join: i in Instructor,
       on: ci.instructor_id == i.id,
       where: i.owner_id == ^account_id,
       select: ci.cohort_id
     )
-    |> Repo.all()
   end
 
   @doc "Is `account_id` a listed instructor of `cohort_id`? Unscoped by ACL."
@@ -603,8 +638,38 @@ defmodule Athena.Learning.Cohorts do
   """
   @spec list_member_cohort_ids(String.t()) :: [String.t()]
   def list_member_cohort_ids(account_id) do
+    member_cohort_ids(account_id) |> Repo.all()
+  end
+
+  defp member_cohort_ids(account_id) do
     from(cm in CohortMembership, where: cm.account_id == ^account_id, select: cm.cohort_id)
-    |> Repo.all()
+  end
+
+  @doc "Query for accounts connected by a current cohort or team assignment."
+  def messaging_contact_ids(account_id, mode) when mode in [:learning, :instructors] do
+    member_cohorts = member_cohort_ids(account_id)
+    instructed_cohorts = instructed_cohort_ids(account_id)
+
+    instructors =
+      from(ci in CohortInstructor,
+        join: i in Instructor,
+        on: ci.instructor_id == i.id,
+        where: ci.cohort_id in subquery(member_cohorts),
+        select: %{account_id: i.owner_id}
+      )
+
+    student_cohorts =
+      if mode == :learning,
+        do: union(instructed_cohorts, ^member_cohorts),
+        else: instructed_cohorts
+
+    students =
+      from(m in CohortMembership,
+        where: m.cohort_id in subquery(student_cohorts),
+        select: %{account_id: m.account_id}
+      )
+
+    union(instructors, ^students)
   end
 
   @doc """

@@ -15,6 +15,7 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
 
   alias Athena.{Engagement, Identity, Learning}
   alias Athena.Identity.Profile
+  alias Athena.Learning.Cohort
   alias AthenaWeb.TeachingLive.MembershipFormComponent
   alias AthenaWeb.TeachingLive.EnrollmentFormComponent
   import AthenaWeb.TeachingLive.CohortAnalyticsComponents, only: [gradebook_path: 2]
@@ -36,6 +37,7 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
           {:ok,
            socket
            |> assign(:cohort, cohort)
+           |> assign(:chat_settings_form, nil)
            |> assign(:membership_to_delete, nil)
            |> assign(:enrollment_to_delete, nil)
            |> assign(:confirm_purge, false)
@@ -90,6 +92,20 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
     assign(socket, page_title: socket.assigns.cohort.name)
   end
 
+  defp apply_action(socket, :chat_settings, _params) do
+    %{cohort: cohort, current_user: user} = socket.assigns
+
+    with {:ok, current} <- Learning.get_cohort(user, cohort.id),
+         true <- Learning.can_manage_cohort_processes?(user, current) do
+      assign(socket,
+        page_title: gettext("Chat settings"),
+        chat_settings_form: to_form(Cohort.chat_settings_changeset(current, %{}), as: :chat)
+      )
+    else
+      _ -> deny_chat_settings(socket)
+    end
+  end
+
   defp apply_action(socket, :add_student, _params) do
     cohort = socket.assigns.cohort
 
@@ -124,12 +140,35 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
     end
   end
 
-  @doc """
-  Handles UI events for initiating and confirming deletions of students or courses.
-  """
+  defp deny_chat_settings(socket) do
+    socket
+    |> put_flash(:error, gettext("You do not have permission to change these chat settings."))
+    |> push_patch(to: show_path(socket.assigns.cohort, build_query_params(socket.assigns, %{})))
+  end
+
+  @doc "Handles chat settings, membership and course assignment actions."
   @spec handle_event(String.t(), map(), Phoenix.LiveView.Socket.t()) ::
           {:noreply, Phoenix.LiveView.Socket.t()}
   @impl true
+  def handle_event("save_chat_settings", %{"chat" => attrs}, socket) do
+    %{cohort: cohort, current_user: user} = socket.assigns
+
+    case Learning.update_cohort_chat_settings(user, cohort, attrs) do
+      {:ok, updated} ->
+        {:noreply,
+         socket
+         |> assign(:cohort, %{cohort | chat_mode: updated.chat_mode})
+         |> put_flash(:info, gettext("Chat settings saved."))
+         |> push_patch(to: show_path(cohort, build_query_params(socket.assigns, %{})))}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, :chat_settings_form, to_form(changeset, as: :chat))}
+
+      {:error, :forbidden} ->
+        {:noreply, deny_chat_settings(socket)}
+    end
+  end
+
   def handle_event("update_page_size", %{"page_size" => size}, socket) do
     params = build_query_params(socket.assigns, %{"page_size" => size, "page" => 1})
 
@@ -269,7 +308,19 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
         />
       </.sticky_header>
 
-      <h2 class="card-title text-xl mb-4">{gettext("Overview")}</h2>
+      <div class="mb-4 flex items-center justify-between gap-3">
+        <h2 class="card-title text-xl">{gettext("Overview")}</h2>
+        <.button
+          :if={Learning.can_manage_cohort_processes?(@current_user, @cohort)}
+          id="open-chat-settings"
+          variant="ghost"
+          size="sm"
+          patch={chat_settings_path(@cohort, build_query_params(assigns, %{}))}
+        >
+          <.icon name="hero-cog-6-tooth" class="size-4" />
+          {gettext("Chat settings")}
+        </.button>
+      </div>
       <.list>
         <:item title={gettext("Description")}>
           {if @cohort.description && @cohort.description != "",
@@ -462,6 +513,41 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
         </div>
       </div>
 
+      <.modal
+        :if={@live_action == :chat_settings && @chat_settings_form}
+        id="group-chat-settings"
+        show={true}
+        title={gettext("Chat settings")}
+        on_cancel={JS.patch(show_path(@cohort, build_query_params(assigns, %{})))}
+      >
+        <.form
+          for={@chat_settings_form}
+          id="group-chat-settings-form"
+          phx-submit="save_chat_settings"
+          class="mt-4 space-y-4"
+        >
+          <.input
+            field={@chat_settings_form[:chat_mode]}
+            type="select"
+            label={gettext("Who can write in the chat")}
+            options={[
+              {gettext("All participants"), :participants},
+              {if(@cohort.type == :team,
+                 do: gettext("Coaches only"),
+                 else: gettext("Instructors only")
+               ), :instructors},
+              {gettext("Read-only"), :read_only}
+            ]}
+          />
+          <div class="flex justify-end gap-2">
+            <.button variant="ghost" patch={show_path(@cohort, build_query_params(assigns, %{}))}>
+              {gettext("Cancel")}
+            </.button>
+            <.button type="submit" variant="primary">{gettext("Save")}</.button>
+          </div>
+        </.form>
+      </.modal>
+
       <.slide_over
         id="membership-slideover"
         show={@live_action == :add_student}
@@ -544,6 +630,12 @@ defmodule AthenaWeb.TeachingLive.CohortDetails do
   # loaded `@cohort.type` actually belongs to.
   defp index_path(%{type: :team}), do: ~p"/teaching/teams"
   defp index_path(_cohort), do: ~p"/teaching/cohorts"
+
+  defp chat_settings_path(%{type: :team, id: id}, query),
+    do: ~p"/teaching/teams/#{id}/settings/chat?#{query}"
+
+  defp chat_settings_path(%{id: id}, query),
+    do: ~p"/teaching/cohorts/#{id}/settings/chat?#{query}"
 
   defp show_path(%{type: :team, id: id}, query), do: ~p"/teaching/teams/#{id}?#{query}"
   defp show_path(%{id: id}, query), do: ~p"/teaching/cohorts/#{id}?#{query}"

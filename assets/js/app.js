@@ -1526,28 +1526,6 @@ Uploaders.S3 = function (entries, onViewError) {
   });
 };
 
-// Scrolls the open thread either to the bottom (new message just sent/
-// received) or to the "new messages" divider (just opened a conversation
-// with unread history) – see AthenaWeb.MessengerLive.Index.
-window.addEventListener("phx:scroll_thread", (e) => {
-  const to = e.detail.to;
-
-  setTimeout(() => {
-    const container = document.querySelector('[id^="messages-"][phx-update="stream"]');
-    if (!container) return;
-
-    if (to && to !== "bottom") {
-      const target = document.getElementById(to);
-      if (target) {
-        target.scrollIntoView({ block: "center" });
-        return;
-      }
-    }
-
-    container.scrollTop = container.scrollHeight;
-  }, 50);
-});
-
 // In-app toast + (when the tab is hidden/unfocused and permission was
 // granted) a native browser Notification for a new chat message – pushed
 // from AthenaWeb.Hooks.Messenger on every authenticated page, not just
