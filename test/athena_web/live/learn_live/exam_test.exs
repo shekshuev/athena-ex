@@ -3,6 +3,7 @@ defmodule AthenaWeb.LearnLive.ExamTest do
   import Phoenix.LiveViewTest
   import Athena.Factory
   import Ecto.Query
+  alias Athena.Learning.Workers.FinalizeExam
 
   setup %{conn: conn} do
     user = insert(:account)
@@ -465,7 +466,7 @@ defmodule AthenaWeb.LearnLive.ExamTest do
   end
 
   describe "Time Limit Exceeded" do
-    test "scores a fully answered exam and marks it timed out, without needing a manual review",
+    test "shows the worker's timeout result in an open exam",
          %{conn: conn, course: course, section: section, user: user} do
       block = insert(:block, section: section, type: :quiz_exam, content: %{"count" => 2})
 
@@ -494,8 +495,7 @@ defmodule AthenaWeb.LearnLive.ExamTest do
           account_id: user.id,
           block_id: block.id,
           status: :pending,
-          expires_at:
-            DateTime.utc_now() |> DateTime.add(-10, :second) |> DateTime.truncate(:second),
+          expires_at: DateTime.add(DateTime.utc_now(:second), 3600, :second),
           content: %{"type" => "quiz_exam", "questions" => [q1, q2]}
         )
 
@@ -512,10 +512,14 @@ defmodule AthenaWeb.LearnLive.ExamTest do
       # q2 left unanswered entirely - the finalizer must backfill a blank
       # child submission for it without crashing on the expired time limit.
 
-      assert {:error, {:live_redirect, %{to: return_to}}} =
-               live(conn, ~p"/learn/courses/#{course.id}/exam/#{block.id}")
+      assert {:ok, view, _html} = live(conn, ~p"/learn/courses/#{course.id}/exam/#{block.id}")
 
-      assert return_to =~ "/learn/courses/#{course.id}/play"
+      parent
+      |> Ecto.Changeset.change(expires_at: DateTime.utc_now(:second))
+      |> Athena.Repo.update!()
+
+      assert :ok = FinalizeExam.perform(%Oban.Job{args: %{"submission_id" => parent.id}})
+      assert_redirect(view, ~p"/learn/courses/#{course.id}/play/#{section.id}")
 
       reloaded = Athena.Repo.get!(Athena.Learning.Submission, parent.id)
       assert reloaded.status == :time_limit_exceeded
@@ -523,8 +527,6 @@ defmodule AthenaWeb.LearnLive.ExamTest do
     end
 
     test "flags manually-gradeable answers for review while still timing out the attempt", %{
-      conn: conn,
-      course: course,
       section: section,
       user: user
     } do
@@ -546,8 +548,7 @@ defmodule AthenaWeb.LearnLive.ExamTest do
           content: %{"type" => "quiz_exam", "questions" => [q1]}
         )
 
-      assert {:error, {:live_redirect, _}} =
-               live(conn, ~p"/learn/courses/#{course.id}/exam/#{block.id}")
+      assert :ok = FinalizeExam.perform(%Oban.Job{args: %{"submission_id" => parent.id}})
 
       reloaded = Athena.Repo.get!(Athena.Learning.Submission, parent.id)
       assert reloaded.status == :time_limit_exceeded
@@ -596,19 +597,26 @@ defmodule AthenaWeb.LearnLive.ExamTest do
       q1_id = Enum.at(questions, 0)["id"]
       q2_id = Enum.at(questions, 1)["id"]
 
-      insert(:submission,
-        account_id: user.id,
-        block_id: block.id,
-        status: :pending,
-        expires_at:
-          DateTime.utc_now() |> DateTime.add(3600, :second) |> DateTime.truncate(:second),
-        content: %{
-          "type" => "quiz_exam",
-          "started_at" => DateTime.utc_now(),
-          "questions" => questions
-        }
-      )
+      parent =
+        insert(:submission,
+          account_id: user.id,
+          block_id: block.id,
+          status: :pending,
+          expires_at:
+            DateTime.utc_now() |> DateTime.add(3600, :second) |> DateTime.truncate(:second),
+          content: %{
+            "type" => "quiz_exam",
+            "started_at" => DateTime.utc_now(),
+            "questions" => questions
+          }
+        )
 
+      {:ok, job} =
+        Oban.insert(
+          FinalizeExam.new(%{submission_id: parent.id}, scheduled_at: parent.expires_at)
+        )
+
+      job = Athena.Repo.reload!(job)
       {:ok, lv, _html} = live(conn, ~p"/learn/courses/#{course.id}/exam/#{block.id}")
 
       lv |> form("#exam-quiz-#{q1_id}", %{"answer" => "4"}) |> render_submit()
@@ -616,6 +624,11 @@ defmodule AthenaWeb.LearnLive.ExamTest do
 
       lv
       |> render_click("finish_exam", %{})
+
+      refute Athena.Repo.get(Oban.Job, job.id)
+      assert Athena.Repo.reload!(parent).status == :graded
+      assert :ok = FinalizeExam.perform(job)
+      assert Athena.Repo.reload!(parent).status == :graded
 
       assert Athena.Repo.get_by(Athena.Learning.BlockProgress,
                account_id: user.id,

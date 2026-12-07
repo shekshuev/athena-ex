@@ -3153,6 +3153,9 @@ msgstr "Документы, архивы, аудио (максимум 2GB, 10 �
 msgid "Execution failed. Check the details below."
 msgstr "Ошибка выполнения кода. Подробности ниже"
 
+msgid "Failed to submit the assessment session."
+msgstr "Не удалось сдать экзамен."
+
 #: lib/athena_web/live/learn_live/daily_challenge.ex:136
 #: lib/athena_web/live/learn_live/player.ex:1563
 #, elixir-autogen, elixir-format
@@ -3662,6 +3665,9 @@ msgstr "Начать тестирование"
 #, elixir-autogen, elixir-format
 msgid "Submit"
 msgstr "Отправить"
+
+msgid "Time is up!"
+msgstr "Время вышло!"
 
 #: lib/athena_web/live/learn_live/exam.ex:1266
 #, elixir-autogen, elixir-format

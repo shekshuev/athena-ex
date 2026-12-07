@@ -64,68 +64,81 @@ defmodule AthenaWeb.LearnLive.Exam do
     with {:ok, block_id} <- Ecto.UUID.cast(block_id),
          false <- Athena.Content.InteractionPolicy.block_readonly?(block_id),
          {:ok, block} <- Content.get_block(block_id),
-         true <- block.type == :quiz_exam,
-         time_limit_sec <- get_time_limit_sec(block) do
-      # Default to the section the exam block itself lives in - not a
-      # section-less `/play` (which `Player` resolves to the *first* section
-      # of the course) - so a student who times out or finishes lands back
-      # where they started, not at the beginning of the course. Normally
-      # `Player.enter_exam/3` already supplies a precise `return_to`; this
-      # only matters for a stale/bookmarked exam URL with no query param.
-      return_to = return_to || ~p"/learn/courses/#{course_id}/play/#{block.section_id}"
-
-      case Learning.get_or_create_exam_attempt(
-             course_id,
-             user_id,
-             block_id,
-             block.type,
-             team_id,
-             time_limit_sec,
-             block.content
-           ) do
-        {:ok, submission} ->
-          handle_exam_mount(
-            socket,
-            block,
-            submission,
-            course_id,
-            team_id,
-            cohort_id,
-            time_limit_sec,
-            return_to
-          )
-
-        # Already graded/rejected/needs review/timed out - most commonly hit
-        # by pressing "back" in the browser right after finishing, which
-        # would otherwise silently start a brand new attempt (see
-        # `Submissions.get_or_create_exam_attempt/7`). A real retake goes
-        # through an instructor deleting the old submission instead.
-        # A competition team sits one attempt between them, so while a
-        # teammate is still on it the rest are turned away rather than
-        # handed a paper of their own. They see the shared result as soon
-        # as it is finished.
-        {:taken_by_teammate, submission} ->
-          {:ok, exit_bail(socket, return_to, :info, teammate_busy_message(submission))}
-
-        {:already_completed, _submission} ->
-          {:ok,
-           exit_bail(
-             socket,
-             return_to,
-             :info,
-             gettext("You've already completed this assessment session.")
-           )}
-
-        _ ->
-          {:ok,
-           exit_bail(
-             socket,
-             return_to || ~p"/learn/courses/#{course_id}",
-             :error,
-             gettext("Assessment session is not active or already finished.")
-           )}
-      end
+         true <- block.type == :quiz_exam do
+      mount_exam_attempt(socket, course_id, block, user_id, team_id, cohort_id, return_to)
     else
+      _ ->
+        {:ok,
+         exit_bail(
+           socket,
+           return_to || ~p"/learn/courses/#{course_id}",
+           :error,
+           gettext("Assessment session is not active or already finished.")
+         )}
+    end
+  end
+
+  defp mount_exam_attempt(socket, course_id, block, user_id, team_id, cohort_id, return_to) do
+    time_limit_sec = get_time_limit_sec(block)
+    block_id = block.id
+
+    # Default to the section the exam block itself lives in - not a
+    # section-less `/play` (which `Player` resolves to the *first* section
+    # of the course) - so a student who times out or finishes lands back
+    # where they started, not at the beginning of the course. Normally
+    # `Player.enter_exam/3` already supplies a precise `return_to`; this
+    # only matters for a stale/bookmarked exam URL with no query param.
+    return_to = return_to || ~p"/learn/courses/#{course_id}/play/#{block.section_id}"
+
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(Athena.PubSub, "submission:#{user_id}:#{block.id}")
+    end
+
+    case Learning.get_or_create_exam_attempt(
+           course_id,
+           user_id,
+           block_id,
+           block.type,
+           team_id,
+           time_limit_sec,
+           block.content
+         ) do
+      {:ok, submission} ->
+        setup_exam_state(
+          socket,
+          block,
+          submission,
+          course_id,
+          team_id,
+          cohort_id,
+          time_limit_sec,
+          return_to
+        )
+
+      {:error, :time_limit_exceeded} ->
+        {:ok, exit_bail(socket, return_to, :info, gettext("Time is up!"))}
+
+      # Already graded/rejected/needs review/timed out - most commonly hit
+      # by pressing "back" in the browser right after finishing, which
+      # would otherwise silently start a brand new attempt (see
+      # `Submissions.get_or_create_exam_attempt/7`). A real retake goes
+      # through an instructor deleting the old submission instead.
+      # A competition team sits one attempt between them, so while a
+      # teammate is still on it the rest are turned away rather than
+      # handed a paper of their own. They see the shared result as soon
+      # as it is finished.
+      {:taken_by_teammate, submission} ->
+        {:ok, exit_bail(socket, return_to, :info, teammate_busy_message(submission))}
+
+      {:already_completed, _submission} ->
+        {:ok,
+         exit_bail(
+           socket,
+           return_to,
+           :info,
+           gettext("You've already completed this assessment session.")
+         )}
+
       _ ->
         {:ok,
          exit_bail(
@@ -174,40 +187,6 @@ defmodule AthenaWeb.LearnLive.Exam do
     end
   end
 
-  defp handle_exam_mount(
-         socket,
-         block,
-         submission,
-         course_id,
-         team_id,
-         cohort_id,
-         time_limit_sec,
-         return_to
-       ) do
-    if DateTime.compare(DateTime.utc_now(), submission.expires_at) == :gt do
-      # `submit_and_exit` reads `socket.assigns.team_id`/`:return_to` (for
-      # the post-submit redirect) and `:cohort_id`/`:block` (for
-      # `Engagement.finalize_proctoring/4`);
-      # normally set by `setup_exam_state`, but this bail-out path skips
-      # straight past it, so assign them here too.
-      socket =
-        assign(socket, team_id: team_id, cohort_id: cohort_id, block: block, return_to: return_to)
-
-      {:ok, submit_and_exit(socket, submission, :time_limit_exceeded)}
-    else
-      setup_exam_state(
-        socket,
-        block,
-        submission,
-        course_id,
-        team_id,
-        cohort_id,
-        time_limit_sec,
-        return_to
-      )
-    end
-  end
-
   defp setup_exam_state(
          socket,
          block,
@@ -224,14 +203,6 @@ defmodule AthenaWeb.LearnLive.Exam do
 
     if connected?(socket) do
       Phoenix.PubSub.subscribe(Athena.PubSub, "course_content:#{course_id}")
-      # The exam's own submission - an instructor rejecting a cheater from
-      # the grading screen, or another tab finalizing it, must end this
-      # session immediately (see `handle_info({:submission_updated, ...})`
-      # below), not only once the student submits or times out.
-      Phoenix.PubSub.subscribe(
-        Athena.PubSub,
-        "submission:#{socket.assigns.current_user.id}:#{block.id}"
-      )
 
       Enum.each(questions, fn q ->
         Phoenix.PubSub.subscribe(
@@ -265,7 +236,7 @@ defmodule AthenaWeb.LearnLive.Exam do
         current_question: Enum.at(questions, 0),
         child_submissions: child_subs,
         time_limit_sec: time_limit_sec,
-        time_left: DateTime.diff(submission.expires_at, DateTime.utc_now()),
+        time_left: max(0, DateTime.diff(submission.expires_at, DateTime.utc_now())),
         pending_file_urls: pending_urls,
         show_media_modal: false,
         show_finish_modal: false,
@@ -554,12 +525,30 @@ defmodule AthenaWeb.LearnLive.Exam do
   end
 
   def handle_event("finish_exam", _, socket) do
-    case check_time_limit(socket) do
-      {:ok, socket} ->
-        {:noreply, submit_and_exit(socket, socket.assigns.submission, :finished)}
+    case Learning.submit_exam(socket.assigns.submission.id, socket.assigns.current_user.id) do
+      {:ok, submission} ->
+        {:noreply,
+         exit_exam(
+           assign(socket, :submission, submission),
+           socket.assigns.return_to,
+           :info,
+           gettext("Assessment session submitted successfully!")
+         )}
 
-      {:halt, socket} ->
-        {:noreply, socket}
+      {:error, :time_limit_exceeded} ->
+        {:noreply, assign(socket, time_left: 0)}
+
+      {:error, :exam_finished} ->
+        {:noreply,
+         exit_exam(
+           socket,
+           socket.assigns.return_to,
+           :info,
+           gettext("This assessment session has already been finished.")
+         )}
+
+      {:error, _reason} ->
+        {:noreply, put_flash(socket, :error, gettext("Failed to submit the assessment session."))}
     end
   end
 
@@ -621,7 +610,7 @@ defmodule AthenaWeb.LearnLive.Exam do
     submission_to_run = resolve_submission_for_run(socket, block_id)
 
     if submission_to_run do
-      case Learning.enqueue_code_execution(submission_to_run) do
+      case Learning.enqueue_exam_code(submission_to_run, socket.assigns.current_user.id) do
         {:ok, processing_sub} ->
           new_child_subs = Map.put(socket.assigns.child_submissions, block_id, processing_sub)
           {:noreply, assign(socket, :child_submissions, new_child_subs)}
@@ -762,17 +751,32 @@ defmodule AthenaWeb.LearnLive.Exam do
   # instead of letting them keep answering an attempt that's already over.
   @impl true
   def handle_info(
-        {:submission_updated, %{id: id, status: status}},
-        %{assigns: %{submission: %{id: id}}} = socket
+        {:submission_updated, %{id: id, status: status} = submission},
+        %{assigns: %{submission: %{id: id, status: previous_status}}} = socket
       )
-      when status != :pending do
-    msg =
-      if status == :rejected,
-        do: gettext("Your instructor ended this assessment session."),
-        else: gettext("This assessment session has already been finished.")
+      when previous_status in [:pending, :draft] and status not in [:pending, :draft] do
+    {level, msg} =
+      case status do
+        :time_limit_exceeded ->
+          {:info,
+           gettext("Time is up! Your assessment session has been automatically submitted.")}
 
-    {:noreply, exit_exam(socket, socket.assigns.return_to, :warning, msg)}
+        :rejected ->
+          {:warning, gettext("Your instructor ended this assessment session.")}
+
+        _ ->
+          {:info, gettext("This assessment session has already been finished.")}
+      end
+
+    socket = assign(socket, :submission, submission)
+    {:noreply, exit_exam(socket, socket.assigns.return_to, level, msg)}
   end
+
+  def handle_info(
+        {:submission_updated, %{id: id}},
+        %{assigns: %{submission: %{id: id}}} = socket
+      ),
+      do: {:noreply, socket}
 
   @impl true
   def handle_info({:submission_updated, updated_sub}, socket) do
@@ -1096,8 +1100,8 @@ defmodule AthenaWeb.LearnLive.Exam do
   defp check_time_limit(socket) do
     expires_at = socket.assigns.submission.expires_at
 
-    if DateTime.compare(DateTime.utc_now(), expires_at) == :gt do
-      {:halt, submit_and_exit(socket, socket.assigns.submission, :time_limit_exceeded)}
+    if DateTime.compare(DateTime.utc_now(), expires_at) != :lt do
+      {:halt, assign(socket, time_left: 0)}
     else
       {:ok, socket}
     end
@@ -1157,7 +1161,7 @@ defmodule AthenaWeb.LearnLive.Exam do
             {:noreply, socket}
 
           {:error, :time_limit_exceeded} ->
-            {:noreply, submit_and_exit(socket, socket.assigns.submission, :time_limit_exceeded)}
+            {:noreply, assign(socket, time_left: 0)}
 
           {:error, _} ->
             {:noreply, socket}
@@ -1285,52 +1289,6 @@ defmodule AthenaWeb.LearnLive.Exam do
     |> assign(:current_question, Enum.at(socket.assigns.questions, index))
   end
 
-  defp submit_and_exit(socket, submission, reason) do
-    block = Map.get(socket.assigns, :block)
-
-    proctoring_fields =
-      Engagement.finalize_proctoring(
-        submission.id,
-        Map.get(socket.assigns, :cohort_id),
-        block && block.id
-      )
-
-    updated_content = Map.merge(submission.content || %{}, proctoring_fields)
-
-    {:ok, submission} =
-      Learning.system_update_submission(submission, %{"content" => updated_content})
-
-    final_sub =
-      case reason do
-        :time_limit_exceeded ->
-          # Scores it (open/code/file answers still land in :needs_review for
-          # manual grading) and stamps :time_limit_exceeded instead of
-          # :graded, so the student sees both why it ended and their score.
-          # Idempotent - already a no-op if `get_or_create_exam_attempt`
-          # finalized this attempt on a prior mount.
-          {:ok, sub} = Learning.finalize_expired_exam(submission)
-          sub
-
-        _ ->
-          {:ok, pending_sub} =
-            Learning.system_update_submission(submission, %{"status" => "pending"})
-
-          eval_results = Learning.evaluate_sync(pending_sub)
-
-          {:ok, graded_sub} = Learning.system_update_submission(pending_sub, eval_results)
-          graded_sub
-      end
-
-    Learning.maybe_complete_from_submission(final_sub)
-
-    msg =
-      if reason == :time_limit_exceeded,
-        do: gettext("Time is up! Your assessment session has been automatically submitted."),
-        else: gettext("Assessment session submitted successfully!")
-
-    exit_exam(socket, socket.assigns.return_to, :info, msg)
-  end
-
   defp format_time(seconds) when seconds > 0 do
     m = div(seconds, 60)
     s = rem(seconds, 60)
@@ -1418,7 +1376,7 @@ defmodule AthenaWeb.LearnLive.Exam do
     time_left = DateTime.diff(socket.assigns.submission.expires_at, DateTime.utc_now())
 
     if time_left <= 0 do
-      {:noreply, submit_and_exit(socket, socket.assigns.submission, :time_limit_exceeded)}
+      {:noreply, assign(socket, time_left: 0)}
     else
       socket = socket |> assign(:time_left, time_left) |> maybe_beat_exam_lock()
 

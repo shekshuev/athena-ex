@@ -169,16 +169,26 @@ defmodule Athena.Learning do
     |> notify_submission_subscribers()
   end
 
-  @doc """
-  Finalizes a timed-out exam/ticket attempt (auto-grades it, stamps
-  `:time_limit_exceeded`) and notifies subscribers - the Player showing the
-  block, and the instructor-facing grading views - same as any other
-  submission update. See `Submissions.finalize_expired_exam/1` for the
-  grading behavior; idempotent, safe to call on an already-finalized one.
-  """
-  def finalize_expired_exam(submission) do
-    Submissions.finalize_expired_exam(submission)
-    |> notify_submission_subscribers()
+  @doc "Submits the exam on behalf of the student currently taking it."
+  def submit_exam(submission_id, account_id) do
+    finish_exam(submission_id, {:student, account_id})
+  end
+
+  @doc "Submits a timed-out exam from its scheduled job."
+  def expire_exam(submission_id) do
+    finish_exam(submission_id, :deadline)
+  end
+
+  defp finish_exam(submission_id, trigger) do
+    case Submissions.finish_exam(submission_id, trigger) do
+      {:ok, {:finished, submission}} ->
+        Athena.Engagement.close_exam_proctoring(submission.id)
+        Progress.maybe_complete_from_submission(submission)
+        notify_submission_subscribers({:ok, submission})
+
+      other ->
+        other
+    end
   end
 
   defdelegate get_latest_submissions(account_id, block_ids, cohort_id \\ nil, opts \\ []),
@@ -216,6 +226,7 @@ defmodule Athena.Learning do
   defdelegate get_drafts(user_id, block_ids, cohort_id \\ nil), to: Submissions
   defdelegate clear_draft(user_id, block_id, cohort_id \\ nil), to: Submissions
   defdelegate enqueue_code_execution(submission), to: Submissions
+  defdelegate enqueue_exam_code(submission, account_id), to: Submissions
   defdelegate test_code(user, block, code, opts \\ []), to: Submissions
 
   defdelegate start_exam_submission(account_id, exam_block_id, cohort_id, time_limit_seconds),
@@ -250,8 +261,8 @@ defmodule Athena.Learning do
   defdelegate exam_lock_held?(submission, now), to: Submissions
 
   @doc """
-  Gets an active exam attempt or creates a new one. A new or just-finalized
-  attempt is broadcast so the Grading dashboard updates in real time;
+  Gets an active exam attempt or creates a new one. A new attempt is
+  broadcast so the Grading dashboard updates in real time;
   reopening an attempt in progress (every exam page load) changes nothing
   and broadcasts nothing.
 
@@ -297,7 +308,7 @@ defmodule Athena.Learning do
       {:existing, submission} ->
         {:ok, submission}
 
-      {change, submission} when change in [:created, :finalized] ->
+      {:created, submission} ->
         notify_submission_subscribers({:ok, submission})
 
       other ->

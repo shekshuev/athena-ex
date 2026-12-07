@@ -121,7 +121,7 @@ defmodule Athena.Engagement do
   Live (non-destructive) risk evaluation for an in-progress exam attempt -
   what the group-monitoring view and a single submission's badge both read
   while the student is still taking the exam. Read-only; see
-  `finalize_proctoring/3` for the version called once when the attempt ends.
+  `exam_proctoring_result/3` for the version called when the attempt ends.
   """
   @spec evaluate_live_proctoring(binary(), binary() | nil, binary()) :: map()
   def evaluate_live_proctoring(submission_id, cohort_id, block_id) do
@@ -131,22 +131,37 @@ defmodule Athena.Engagement do
   end
 
   @doc """
-  Reads the final reading for one exam attempt, stops accumulating, and
-  returns the final `hard_evidence_count`/`outlier_metrics`/`risk_level`
-  fields to merge into `Submission.content`. The attempt deliberately stays
-  in the cohort's baseline: the group must not shrink as students hand in,
-  or the same behaviour would be judged differently depending on who
-  finished first.
+  Builds the proctoring fields to persist with the exam. Once the write
+  commits, call `close_exam_proctoring/1` to stop collecting signals.
   """
-  @spec finalize_proctoring(binary(), binary() | nil, binary()) :: map()
-  def finalize_proctoring(submission_id, cohort_id, block_id) do
-    fields =
-      submission_id
-      |> ProctoringMonitor.finalize()
-      |> Proctoring.evaluate(cohort_id, block_id, submission_id: submission_id)
+  @spec exam_proctoring_result(binary(), binary() | nil, binary()) :: map()
+  def exam_proctoring_result(submission_id, cohort_id, block_id) do
+    {monitor_node, reading} = ProctoringMonitor.final_snapshot_with_node(submission_id)
+    fields = evaluate_on_monitor_node(monitor_node, reading, cohort_id, block_id, submission_id)
 
     Map.put(fields, "proctoring_finished_at", DateTime.to_iso8601(DateTime.utc_now()))
   end
+
+  defp evaluate_on_monitor_node(monitor_node, reading, cohort_id, block_id, submission_id)
+       when monitor_node == node() do
+    Proctoring.evaluate(reading, cohort_id, block_id, submission_id: submission_id)
+  end
+
+  # The cohort baseline is kept on the node that collected the live signals.
+  defp evaluate_on_monitor_node(monitor_node, reading, cohort_id, block_id, submission_id) do
+    :erpc.call(
+      monitor_node,
+      Proctoring,
+      :evaluate,
+      [reading, cohort_id, block_id, [submission_id: submission_id]],
+      1_000
+    )
+  catch
+    :error, {:erpc, _} ->
+      Proctoring.evaluate(reading, cohort_id, block_id, submission_id: submission_id)
+  end
+
+  defdelegate close_exam_proctoring(submission_id), to: ProctoringMonitor, as: :close
 
   @doc "Risk-level summary of a submission's proctoring data, or `nil` if it has none."
   defdelegate proctoring_summary(content), to: Proctoring, as: :summary

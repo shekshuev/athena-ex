@@ -84,29 +84,36 @@ defmodule Athena.Learning.Evaluator do
       child_sub.status in [:needs_review, :graded, :rejected] ->
         {child_sub.score || 0, child_sub.status}
 
-      block_type in ["code", "multicode"] ->
-        {:ok, _} = Submissions.enqueue_code_execution(child_sub)
-        {nil, :processing}
-
-      block_type == "file_assignment" ->
-        {:ok, _} =
-          Submissions.system_update_submission(child_sub, %{score: nil, status: :needs_review})
-
-        {nil, :needs_review}
-
       true ->
-        question_data =
-          %QuizQuestion{}
-          |> QuizQuestion.changeset(q_content)
-          |> Ecto.Changeset.apply_changes()
-
-        {score, status} = calculate_score(question_data, child_sub.content)
-
-        {:ok, _} =
-          Submissions.system_update_submission(child_sub, %{score: score, status: status})
-
-        {score, status}
+        grade_exam_answer(block_type, q_content, child_sub)
     end
+  end
+
+  defp grade_exam_answer(type, _content, %{status: :processing})
+       when type in ["code", "multicode"],
+       do: {nil, :processing}
+
+  defp grade_exam_answer(type, _content, child_sub) when type in ["code", "multicode"] do
+    {:ok, _} = Submissions.enqueue_supported_code(child_sub)
+    {nil, :processing}
+  end
+
+  defp grade_exam_answer("file_assignment", _content, child_sub) do
+    {:ok, _} =
+      Submissions.system_update_submission(child_sub, %{score: nil, status: :needs_review})
+
+    {nil, :needs_review}
+  end
+
+  defp grade_exam_answer(_type, content, child_sub) do
+    question_data =
+      %QuizQuestion{}
+      |> QuizQuestion.changeset(content)
+      |> Ecto.Changeset.apply_changes()
+
+    {score, status} = calculate_score(question_data, child_sub.content)
+    {:ok, _} = Submissions.system_update_submission(child_sub, %{score: score, status: status})
+    {score, status}
   end
 
   @doc false

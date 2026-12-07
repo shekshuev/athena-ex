@@ -223,24 +223,72 @@ defmodule Athena.Engagement.ProctoringMonitor do
   @doc "Reads the final reading and stops the process. Idempotent - safe to call on an attempt with no process."
   @spec finalize(binary()) :: reading()
   def finalize(submission_id) do
-    # A timeout/restart may have stopped the process while leaving a checkpoint.
-    if lookup_monitor(submission_id) == [] and
-         not is_nil(ProctoringCheckpoint.load(submission_id)) do
-      get_or_start(submission_id, nil, nil)
+    reading = final_snapshot(submission_id)
+    close(submission_id)
+    reading
+  end
+
+  @doc "Reads live state from the node monitoring the exam, or its durable checkpoint."
+  @spec final_snapshot(binary()) :: reading()
+  def final_snapshot(submission_id) do
+    {_node, reading} = final_snapshot_with_node(submission_id)
+    reading
+  end
+
+  @doc false
+  def final_snapshot_with_node(submission_id) do
+    case local_snapshot(submission_id) do
+      nil -> remote_snapshot(submission_id) || {node(), checkpoint_snapshot(submission_id)}
+      reading -> {node(), reading}
     end
+  end
 
-    reading = snapshot(submission_id)
+  @doc false
+  def local_snapshot(submission_id) do
+    case lookup_monitor(submission_id) do
+      [{pid, _}] -> GenServer.call(pid, :snapshot)
+      [] -> nil
+    end
+  catch
+    :exit, _ -> nil
+  end
 
+  defp remote_snapshot(submission_id) do
+    nodes = Node.list()
+    replies = :erpc.multicall(nodes, __MODULE__, :local_snapshot, [submission_id], 1_000)
+
+    nodes
+    |> Enum.zip(replies)
+    |> Enum.find_value(fn
+      {node, {:ok, %{} = reading}} -> {node, reading}
+      _ -> nil
+    end)
+  end
+
+  defp checkpoint_snapshot(submission_id) do
+    submission_id |> new_state(nil, nil) |> restore_from_checkpoint() |> reading()
+  end
+
+  @doc "Stops monitoring after the attempt and its final reading have been persisted."
+  @spec close(binary()) :: :ok
+  def close(submission_id) do
+    stop_local(submission_id)
+
+    Enum.each(Node.list(), fn node ->
+      :erpc.cast(node, __MODULE__, :stop_local, [submission_id])
+    end)
+
+    ProctoringCheckpoint.delete(submission_id)
+  end
+
+  @doc false
+  def stop_local(submission_id) do
     case lookup_monitor(submission_id) do
       [{pid, _}] -> GenServer.stop(pid, :normal)
       [] -> :ok
     end
-
-    # The final reading is persisted into `Submission.content` by the caller;
-    # the live checkpoint is no longer needed.
-    ProctoringCheckpoint.delete(submission_id)
-
-    reading
+  catch
+    :exit, _ -> :ok
   end
 
   @doc false
@@ -265,9 +313,13 @@ defmodule Athena.Engagement.ProctoringMonitor do
   def init({submission_id, cohort_id, block_id}) do
     schedule_idle_check()
 
+    {:ok, submission_id |> new_state(cohort_id, block_id) |> restore_from_checkpoint()}
+  end
+
+  defp new_state(submission_id, cohort_id, block_id) do
     now = DateTime.utc_now()
 
-    state = %{
+    %{
       submission_id: submission_id,
       cohort_id: cohort_id,
       block_id: block_id,
@@ -306,10 +358,6 @@ defmodule Athena.Engagement.ProctoringMonitor do
       typing: initial_typing(),
       tab_hidden: false
     }
-
-    # Resume from the last durable checkpoint if this attempt was already
-    # in progress before a restart/crash (see `restore_from_checkpoint/1`).
-    {:ok, restore_from_checkpoint(state)}
   end
 
   @impl true
@@ -474,9 +522,13 @@ defmodule Athena.Engagement.ProctoringMonitor do
   # Registry cleanup is asynchronous: a stopped process can still have an
   # entry briefly. Never hand that stale pid back to a caller after restart.
   defp lookup_monitor(submission_id) do
-    @registry
-    |> Registry.lookup(submission_id)
-    |> Enum.filter(fn {pid, _} -> Process.alive?(pid) end)
+    if Process.whereis(@registry) do
+      @registry
+      |> Registry.lookup(submission_id)
+      |> Enum.filter(fn {pid, _} -> Process.alive?(pid) end)
+    else
+      []
+    end
   end
 
   # Internals

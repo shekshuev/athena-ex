@@ -3,6 +3,7 @@ defmodule Athena.Learning.SubmissionsTest do
 
   alias Athena.Content.ScoringRules
   alias Athena.Learning.{Submissions, Submission, DraftCache}
+  alias Athena.Learning.Workers.FinalizeExam
   import Athena.Factory
   import Ecto.Query
 
@@ -1524,6 +1525,12 @@ defmodule Athena.Learning.SubmissionsTest do
 
       expected_expires = DateTime.add(DateTime.utc_now(), time_limit, :second)
       assert DateTime.diff(parent.expires_at, expected_expires, :second) < 2
+
+      assert_enqueued(
+        worker: FinalizeExam,
+        args: %{submission_id: parent.id},
+        scheduled_at: parent.expires_at
+      )
     end
 
     test "save_question_submission creates child linked to parent", %{
@@ -1628,12 +1635,11 @@ defmodule Athena.Learning.SubmissionsTest do
       assert Submissions.get_active_exam_submission(account.id, exam_block.id) == nil
     end
 
-    test "get_or_create_exam_attempt scores an expired attempt instead of leaving it blank", %{
+    test "the scheduled worker grades saved answers and is safe to retry", %{
       account: account,
       exam_block: exam_block
     } do
       expired_time = DateTime.add(DateTime.utc_now(), -10, :second) |> DateTime.truncate(:second)
-      course = insert(:course)
 
       q1 = %{
         "id" => Ecto.UUID.generate(),
@@ -1657,25 +1663,25 @@ defmodule Athena.Learning.SubmissionsTest do
         content: %{"text_answer" => "4"}
       )
 
-      {:ok, result_sub} =
-        Submissions.get_or_create_exam_attempt(
-          course.id,
-          account.id,
-          exam_block.id,
-          exam_block.type,
-          nil,
-          3600,
-          %{}
-        )
+      Phoenix.PubSub.subscribe(Athena.PubSub, "submission:#{account.id}:#{exam_block.id}")
 
+      assert :ok = perform_job(FinalizeExam, %{submission_id: expired_sub.id})
+      assert_receive {:submission_updated, %{id: id, status: :time_limit_exceeded}}
+      assert id == expired_sub.id
+
+      assert :ok = perform_job(FinalizeExam, %{submission_id: expired_sub.id})
+      refute_received {:submission_updated, _}
+
+      result_sub = Repo.reload!(expired_sub)
       assert result_sub.status == :time_limit_exceeded
       assert result_sub.score == 100
     end
 
-    test "get_or_create_exam_attempt transitions expired submission to :time_limit_exceeded", %{
-      account: account,
-      exam_block: exam_block
-    } do
+    test "get_or_create_exam_attempt refuses to reopen a timed-out attempt while the job is pending",
+         %{
+           account: account,
+           exam_block: exam_block
+         } do
       expired_time = DateTime.add(DateTime.utc_now(), -10, :second) |> DateTime.truncate(:second)
       course = insert(:course)
 
@@ -1687,19 +1693,18 @@ defmodule Athena.Learning.SubmissionsTest do
           expires_at: expired_time
         })
 
-      {:ok, result_sub} =
-        Submissions.get_or_create_exam_attempt(
-          course.id,
-          account.id,
-          exam_block.id,
-          exam_block.type,
-          nil,
-          3600,
-          %{}
-        )
+      assert {:error, :time_limit_exceeded} =
+               Submissions.get_or_create_exam_attempt(
+                 course.id,
+                 account.id,
+                 exam_block.id,
+                 exam_block.type,
+                 nil,
+                 3600,
+                 %{}
+               )
 
-      assert result_sub.id == expired_sub.id
-      assert result_sub.status == :time_limit_exceeded
+      assert Repo.reload!(expired_sub).status == :pending
     end
 
     test "get_or_create_exam_attempt refuses a second attempt once the first is finished", %{
@@ -1805,6 +1810,23 @@ defmodule Athena.Learning.SubmissionsTest do
 
       assert lb1.id in original_ids_in_questions
       assert lb2.id in original_ids_in_questions
+
+      assert_enqueued(
+        worker: FinalizeExam,
+        args: %{submission_id: submission.id},
+        scheduled_at: submission.expires_at
+      )
+
+      assert {:snooze, delay} = perform_job(FinalizeExam, %{submission_id: submission.id})
+      assert delay > 0
+      assert Repo.reload!(submission).status == :pending
+
+      submission
+      |> Ecto.Changeset.change(expires_at: DateTime.utc_now(:second))
+      |> Repo.update!()
+
+      assert :ok = perform_job(FinalizeExam, %{submission_id: submission.id})
+      assert Repo.reload!(submission).status == :time_limit_exceeded
     end
 
     test "get_or_create_exam_attempt uses quiz slot logic for a quiz_exam block with slots", %{
