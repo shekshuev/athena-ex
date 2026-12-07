@@ -100,12 +100,19 @@ defmodule AthenaWeb.MessengerLive.Index do
 
   # Only this bounded window is retained for receipts and attachment updates.
   defp replace_window(socket, messages, has_older?, has_newer?) do
-    socket =
-      socket
-      |> assign(has_older?: has_older?, has_newer?: has_newer?)
-      |> update(:window_revision, &(&1 + 1))
-      |> cache_window(messages)
+    socket
+    |> assign_window(messages, has_older?, has_newer?)
+    |> stream(:messages, window_items(socket, messages), reset: true)
+  end
 
+  defp assign_window(socket, messages, has_older?, has_newer?) do
+    socket
+    |> assign(has_older?: has_older?, has_newer?: has_newer?)
+    |> update(:window_revision, &(&1 + 1))
+    |> cache_window(messages)
+  end
+
+  defp window_items(socket, messages) do
     items =
       Enum.map(
         messages,
@@ -114,10 +121,7 @@ defmodule AthenaWeb.MessengerLive.Index do
 
     index = Enum.find_index(items, &(&1.id == socket.assigns.first_unread_id))
 
-    items =
-      if index, do: List.insert_at(items, index, %{id: "read-divider", own?: false}), else: items
-
-    stream(socket, :messages, items, reset: true)
+    if index, do: List.insert_at(items, index, %{id: "read-divider", own?: false}), else: items
   end
 
   defp cache_window(socket, messages) do
@@ -219,23 +223,50 @@ defmodule AthenaWeb.MessengerLive.Index do
       combined = Enum.uniq_by(page.messages ++ messages, & &1.id)
       trimmed = Enum.take(combined, @message_window_size)
 
-      replace_window(
+      page_window(
         socket,
         trimmed,
         page.has_older?,
-        socket.assigns.has_newer? or length(combined) > length(trimmed)
+        socket.assigns.has_newer? or length(combined) > length(trimmed),
+        :older
       )
     else
       combined = Enum.uniq_by(messages ++ page.messages, & &1.id)
       trimmed = Enum.take(combined, -@message_window_size)
 
-      replace_window(
+      page_window(
         socket,
         trimmed,
         socket.assigns.has_older? or length(combined) > length(trimmed),
-        page.has_newer?
+        page.has_newer?,
+        :newer
       )
     end
+  end
+
+  defp page_window(socket, messages, has_older?, has_newer?, direction) do
+    %{loaded_messages: previous, first_unread_id: first_unread_id} = socket.assigns
+    previous_ids = window_ids(previous, first_unread_id)
+    current_ids = window_ids(messages, first_unread_id)
+    added = Enum.reject(messages, &MapSet.member?(previous_ids, &1.id))
+    items = window_items(socket, added)
+
+    socket =
+      previous_ids
+      |> MapSet.difference(current_ids)
+      |> Enum.reduce(socket, fn id, socket -> stream_delete(socket, :messages, %{id: id}) end)
+      |> assign_window(messages, has_older?, has_newer?)
+
+    # LiveView prepends each item at index zero, so send the new page in reverse order.
+    case direction do
+      :older -> stream(socket, :messages, Enum.reverse(items), at: 0)
+      :newer -> stream(socket, :messages, items)
+    end
+  end
+
+  defp window_ids(messages, first_unread_id) do
+    ids = MapSet.new(messages, & &1.id)
+    if MapSet.member?(ids, first_unread_id), do: MapSet.put(ids, "read-divider"), else: ids
   end
 
   defp jump_latest(socket) do
