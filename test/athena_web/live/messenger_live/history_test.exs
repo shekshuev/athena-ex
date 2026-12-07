@@ -4,7 +4,8 @@ defmodule AthenaWeb.MessengerLive.HistoryTest do
   import Athena.Factory
   import Phoenix.LiveViewTest
 
-  alias Athena.Messaging
+  alias Athena.{Messaging, Repo}
+  alias Athena.Messaging.Message
 
   setup do
     alice = insert(:account)
@@ -27,7 +28,7 @@ defmodule AthenaWeb.MessengerLive.HistoryTest do
     refute_message(view, List.last(messages))
     refute has_element?(view, "#load-older-messages")
     assert has_element?(view, "#load-newer-messages")
-    assert message_count(view) == 150
+    assert message_ids(view) == Enum.map(Enum.take(messages, 150), & &1.id)
 
     for _ <- 1..2 do
       view |> element("#load-newer-messages") |> render_click()
@@ -35,7 +36,7 @@ defmodule AthenaWeb.MessengerLive.HistoryTest do
 
     assert_message(view, List.last(messages))
     refute has_element?(view, "#load-newer-messages")
-    assert message_count(view) == 150
+    assert message_ids(view) == Enum.map(Enum.take(messages, -150), & &1.id)
   end
 
   test "opens the first unread even when more than a page is unread", ctx do
@@ -46,6 +47,23 @@ defmodule AthenaWeb.MessengerLive.HistoryTest do
     assert has_element?(view, "#read-divider")
     assert has_element?(view, ~s([data-scroll-target="read-divider"]))
     assert has_element?(view, "#load-newer-messages")
+  end
+
+  test "the unread divider returns in order when its message comes back into the window", ctx do
+    messages = history(ctx, ctx.bob, 180)
+    {:ok, view, _} = live(signed_in(ctx.alice), ~p"/messenger/#{ctx.conversation.id}")
+    first_id = hd(messages).id
+
+    for _ <- 1..3 do
+      view |> element("#load-newer-messages") |> render_click()
+    end
+
+    refute has_element?(view, "#read-divider")
+    refute_message(view, hd(messages))
+
+    view |> element("#load-older-messages") |> render_click()
+
+    assert ["read-divider", ^first_id | _] = thread_row_ids(view)
   end
 
   test "a read cursor opens the first unread with earlier context", ctx do
@@ -148,23 +166,33 @@ defmodule AthenaWeb.MessengerLive.HistoryTest do
   defp history(ctx, author, count) do
     base = ~U[2026-01-01 00:00:00.000000Z]
 
-    for i <- 1..count do
-      insert(:message,
-        conversation: ctx.conversation,
-        account_id: author.id,
-        body: "history #{i}",
-        inserted_at: DateTime.add(base, i, :second)
-      )
-    end
+    rows =
+      for i <- 1..count do
+        timestamp = DateTime.add(base, i, :second)
+
+        %{
+          conversation_id: ctx.conversation.id,
+          account_id: author.id,
+          kind: :text,
+          body: "history #{i}",
+          inserted_at: timestamp,
+          updated_at: timestamp
+        }
+      end
+
+    {^count, messages} = Repo.insert_all(Message, rows, returning: true)
+    Enum.sort_by(messages, & &1.inserted_at, DateTime)
   end
 
-  defp message_count(view) do
+  defp message_count(view), do: view |> message_ids() |> length()
+  defp message_ids(view), do: Enum.reject(thread_row_ids(view), &(&1 == "read-divider"))
+
+  defp thread_row_ids(view) do
     view
     |> render()
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query("[data-message-id]:not([data-message-id='read-divider'])")
-    |> LazyHTML.to_tree()
-    |> length()
+    |> LazyHTML.query("[data-message-id]")
+    |> LazyHTML.attribute("data-message-id")
   end
 
   defp assert_message(view, message), do: assert(has_element?(view, "#msg-view-#{message.id}"))

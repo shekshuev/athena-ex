@@ -1698,6 +1698,9 @@ defmodule AthenaWeb.LearnLive.Player do
          |> refresh_exam_holders()
          |> put_flash(:info, gettext("A teammate is already taking this for your team."))}
 
+      {:error, :time_limit_exceeded} ->
+        {:noreply, put_flash(socket, :info, gettext("Time is up!"))}
+
       {:error, _} ->
         {:noreply,
          put_flash(

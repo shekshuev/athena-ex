@@ -8,7 +8,7 @@ defmodule Athena.Learning.Submissions do
 
   import Ecto.Query
   use Gettext, backend: AthenaWeb.Gettext
-  alias Athena.{Content, Media, Repo}
+  alias Athena.{Content, Engagement, Media, Repo}
   alias Athena.Audit
   alias Athena.Content.{InteractionPolicy, ScoringRules}
 
@@ -17,6 +17,8 @@ defmodule Athena.Learning.Submissions do
     Enrollment,
     Cohort,
     CohortMembership,
+    Enrollments,
+    Evaluator,
     Instructor,
     CohortInstructor,
     Progress,
@@ -25,6 +27,10 @@ defmodule Athena.Learning.Submissions do
   }
 
   alias Athena.Content.{Block, Section, TicketUsage}
+  alias Athena.Learning.Workers.FinalizeExam
+
+  @exam_types [:quiz_exam, :ticket_exam]
+  @exam_in_progress [:pending, :draft]
 
   def audit_storage_links do
     Media.audit_link_records(fn cursor ->
@@ -535,11 +541,25 @@ defmodule Athena.Learning.Submissions do
     if InteractionPolicy.block_readonly?(block_id) do
       {:error, :readonly}
     else
-      enqueue_writable_code(submission)
+      enqueue_supported_code(submission)
     end
   end
 
-  defp enqueue_writable_code(submission) do
+  @doc false
+  def enqueue_exam_code(submission, account_id) do
+    Repo.transact(fn ->
+      with :ok <- allow_exam_write(lock_exam(submission.parent_submission_id), account_id),
+           %Submission{} = child <- Repo.get(Submission, submission.id) do
+        enqueue_code_execution(child)
+      else
+        nil -> {:error, :not_found}
+        {:error, _} = error -> error
+      end
+    end)
+  end
+
+  @doc false
+  def enqueue_supported_code(submission) do
     is_code_content = submission.content["type"] in [:code, "code", :multicode, "multicode"]
 
     if is_code_content do
@@ -649,29 +669,113 @@ defmodule Athena.Learning.Submissions do
     |> Repo.update()
   end
 
-  @doc """
-  Finalizes an exam/ticket attempt whose time limit has run out.
-
-  Auto-grades it exactly as a voluntary submit would (correct/incorrect
-  questions scored, essays and file/code answers flagged for review), then
-  stamps the final status as `:time_limit_exceeded` instead of
-  `:graded`/`:needs_review` - so the student sees *why* it ended, while
-  their score is still computed and visible instead of hidden behind a bare
-  "time's up". An instructor can still open it from the grading queue
-  (unfiltered, since it's no longer `:needs_review`) and grade it by hand;
-  that later update overwrites this one same as any other regrade.
-
-  Idempotent: called both here (when a student returns to an exam whose
-  clock already ran out) and by the Exam/Ticket LiveViews (when the clock
-  hits zero while they're on the page) - by the second call the submission
-  is no longer `:pending`, so it's returned unchanged.
-  """
-  def finalize_expired_exam(%Submission{status: :pending} = submission) do
-    eval_results = Athena.Learning.Evaluator.evaluate_sync(submission)
-    system_update_submission(submission, Map.put(eval_results, :status, :time_limit_exceeded))
+  @doc "Grades a timed exam once, serializing submission with answer writes."
+  def finish_exam(submission_id, trigger) do
+    Repo.transact(fn ->
+      with %Submission{status: status, expires_at: %DateTime{}} = submission
+           when status in @exam_in_progress <-
+             lock_exam(submission_id),
+           {:ok, block} <- Content.get_block_header(submission.block_id),
+           true <-
+             block.type in @exam_types or
+               submission.content["type"] in ["quiz_exam", "ticket_exam"] do
+        finish_active_exam(submission, trigger)
+      else
+        _ when trigger == :deadline -> {:ok, :unchanged}
+        _ -> {:error, :exam_finished}
+      end
+    end)
   end
 
-  def finalize_expired_exam(%Submission{} = submission), do: {:ok, submission}
+  defp lock_exam(submission_id) do
+    Repo.one(
+      from s in Submission,
+        where: s.id == ^submission_id and is_nil(s.parent_submission_id),
+        where: s.origin == :regular,
+        lock: "FOR UPDATE"
+    )
+  end
+
+  defp exam_expired?(%{expires_at: nil}), do: false
+
+  defp exam_expired?(submission),
+    do: DateTime.compare(DateTime.utc_now(), submission.expires_at) != :lt
+
+  defp finish_active_exam(submission, :deadline) do
+    if exam_expired?(submission) do
+      grade_exam(submission, :deadline)
+    else
+      {:error, {:before_deadline, submission.expires_at}}
+    end
+  end
+
+  defp finish_active_exam(submission, {:student, account_id}) do
+    with :ok <- allow_exam_write(submission, account_id),
+         false <- InteractionPolicy.block_readonly?(submission.block_id),
+         {:ok, {:finished, _}} = result <- grade_exam(submission, :student),
+         {:ok, _count} <- delete_exam_job(submission.id) do
+      result
+    else
+      true -> {:error, :readonly}
+      {:error, _} = error -> error
+    end
+  end
+
+  defp grade_exam(submission, trigger) do
+    attrs = Evaluator.evaluate_sync(%{submission | status: :pending})
+
+    attrs =
+      if trigger == :deadline, do: Map.put(attrs, :status, :time_limit_exceeded), else: attrs
+
+    fields =
+      Engagement.exam_proctoring_result(
+        submission.id,
+        exam_proctoring_cohort(submission),
+        submission.block_id
+      )
+
+    attrs = Map.put(attrs, :content, Map.merge(submission.content, fields))
+
+    with {:ok, updated} <- system_update_submission(submission, attrs) do
+      {:ok, {:finished, updated}}
+    end
+  end
+
+  defp exam_proctoring_cohort(%{cohort_id: id}) when not is_nil(id), do: id
+
+  defp exam_proctoring_cohort(submission) do
+    with {:ok, course_id} <- Progress.course_id_for_block(submission.block_id),
+         %Cohort{id: id} <-
+           Enrollments.get_user_cohort_for_course(submission.account_id, course_id) do
+      id
+    else
+      _ -> nil
+    end
+  end
+
+  defp insert_exam(changeset) do
+    Ecto.Multi.new()
+    |> Ecto.Multi.insert(:submission, changeset)
+    |> Oban.insert(:finalize, fn %{submission: submission} ->
+      FinalizeExam.new(%{submission_id: submission.id}, scheduled_at: submission.expires_at)
+    end)
+    |> Repo.transaction()
+    |> case do
+      {:ok, %{submission: submission}} -> {:ok, submission}
+      {:error, _step, reason, _changes} -> {:error, reason}
+    end
+  end
+
+  defp delete_exam_job(submission_id) do
+    worker = Oban.Worker.to_string(FinalizeExam)
+
+    Oban.Job
+    |> where(
+      [j],
+      j.worker == ^worker and fragment("? @> ?", j.args, ^%{submission_id: submission_id})
+    )
+    |> Oban.delete_all_jobs()
+  end
 
   @doc """
   Gets the attempt that counts for each of `block_ids`, scoped by cohort or
@@ -1404,7 +1508,7 @@ defmodule Athena.Learning.Submissions do
       expires_at: expires_at,
       content: %{"started_at" => DateTime.utc_now() |> DateTime.to_iso8601()}
     })
-    |> Repo.insert()
+    |> insert_exam()
     |> Audit.on_ok(
       "exam.started",
       &[
@@ -1431,60 +1535,52 @@ defmodule Athena.Learning.Submissions do
         cohort_id,
         answer_content
       ) do
-    question =
-      Enum.find(parent_submission.content["questions"] || [], &(&1["id"] == question_block_id))
+    Repo.transact(fn ->
+      submission = lock_exam(parent_submission.id)
 
-    question = if question, do: %{type: question["type"], content: question["content"]}
-
-    cond do
-      InteractionPolicy.block_readonly?(parent_submission.block_id) ->
-        {:error, :readonly}
-
-      not multicode_content_valid?(question, answer_content) ->
-        {:error, :unavailable_language}
-
-      true ->
-        save_writable_question(
-          parent_submission,
+      with :ok <- allow_exam_write(submission, account_id),
+           :ok <- validate_exam_answer(submission, question_block_id, answer_content) do
+        system_save_question_submission(
+          submission,
           account_id,
           question_block_id,
           cohort_id,
           answer_content
         )
-    end
+      else
+        {:error, :time_limit_exceeded} = error ->
+          Audit.warning("exam.answer_rejected",
+            submission_id: parent_submission.id,
+            block_id: question_block_id,
+            account_id: account_id,
+            reason: :time_limit_exceeded
+          )
+
+          error
+
+        error ->
+          error
+      end
+    end)
   end
 
-  defp save_writable_question(
-         parent_submission,
-         account_id,
-         question_block_id,
-         cohort_id,
-         answer_content
-       ) do
-    limit_check =
-      if parent_submission.expires_at do
-        DateTime.compare(DateTime.utc_now(), parent_submission.expires_at)
-      else
-        :lt
-      end
+  defp allow_exam_write(%{account_id: account_id, status: status} = submission, account_id)
+       when status in @exam_in_progress do
+    if exam_expired?(submission), do: {:error, :time_limit_exceeded}, else: :ok
+  end
 
-    if limit_check == :gt do
-      Audit.warning("exam.answer_rejected",
-        submission_id: parent_submission.id,
-        block_id: question_block_id,
-        account_id: account_id,
-        reason: :time_limit_exceeded
-      )
+  defp allow_exam_write(_, _), do: {:error, :exam_finished}
 
-      {:error, :time_limit_exceeded}
-    else
-      system_save_question_submission(
-        parent_submission,
-        account_id,
-        question_block_id,
-        cohort_id,
-        answer_content
-      )
+  defp validate_exam_answer(submission, question_block_id, answer_content) do
+    question =
+      Enum.find(submission.content["questions"] || [], &(&1["id"] == question_block_id))
+
+    question = if question, do: %{type: question["type"], content: question["content"]}
+
+    cond do
+      InteractionPolicy.block_readonly?(submission.block_id) -> {:error, :readonly}
+      not multicode_content_valid?(question, answer_content) -> {:error, :unavailable_language}
+      true -> :ok
     end
   end
 
@@ -1604,7 +1700,7 @@ defmodule Athena.Learning.Submissions do
            time_limit_sec,
            exam_config
          ) do
-      {change, submission} when change in [:created, :existing, :finalized] -> {:ok, submission}
+      {change, submission} when change in [:created, :existing] -> {:ok, submission}
       other -> other
     end
   end
@@ -1629,8 +1725,7 @@ defmodule Athena.Learning.Submissions do
           integer(),
           map()
         ) ::
-          {:created | :existing | :finalized | :already_completed | :taken_by_teammate,
-           Submission.t()}
+          {:created | :existing | :already_completed | :taken_by_teammate, Submission.t()}
           | {:error, any()}
   def fetch_or_create_exam_attempt(
         course_id,
@@ -1642,16 +1737,7 @@ defmodule Athena.Learning.Submissions do
         exam_config
       )
 
-  # Individual attempts cannot collide with anyone, so they stay on the
-  # plain path. A team's single attempt can: two members pressing Start in
-  # the same instant would each find nothing and each create one. An
-  # advisory lock on (team, block) serializes exactly that pair; a partial
-  # unique index could not be used instead, because several top-level rows
-  # per (cohort_id, block_id) is the normal, required shape for every
-  # other block type - that is what resubmits are.
-  def fetch_or_create_exam_attempt(course_id, account_id, block_id, type, nil, limit, config),
-    do: do_fetch_or_create_exam_attempt(course_id, account_id, block_id, type, nil, limit, config)
-
+  # Serialize starts from multiple tabs or teammates before the first row exists.
   def fetch_or_create_exam_attempt(
         course_id,
         account_id,
@@ -1663,7 +1749,7 @@ defmodule Athena.Learning.Submissions do
       ) do
     Repo.transaction(fn ->
       Repo.query!("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-        "exam_attempt:#{cohort_id}:#{block_id}"
+        "exam_attempt:#{cohort_id || account_id}:#{block_id}"
       ])
 
       do_fetch_or_create_exam_attempt(
@@ -1751,12 +1837,12 @@ defmodule Athena.Learning.Submissions do
           expires_at: expires_at,
           content: content
         })
-        |> Repo.insert()
+        |> insert_exam()
         |> reload_attempt()
         |> heartbeat_attempt()
         |> tag_ok(:created)
 
-      %{status: status} = submission when status in [:pending, :draft] ->
+      %{status: status} = submission when status in @exam_in_progress ->
         resume_exam_attempt(submission, account_id, cohort_id)
 
       finished_submission ->
@@ -1771,11 +1857,8 @@ defmodule Athena.Learning.Submissions do
     now = DateTime.utc_now()
 
     cond do
-      submission.expires_at && DateTime.compare(now, submission.expires_at) == :gt ->
-        # An expired attempt is closed by whoever turns up - including a
-        # teammate, so a holder who vanished mid-exam cannot leave the
-        # team with a result nobody can collect.
-        submission |> finalize_expired_exam() |> tag_ok(:finalized)
+      submission.expires_at && DateTime.compare(now, submission.expires_at) != :lt ->
+        {:error, :time_limit_exceeded}
 
       is_nil(cohort_id) or submission.account_id == account_id ->
         touch_exam_heartbeat(submission.id)
@@ -1855,6 +1938,7 @@ defmodule Athena.Learning.Submissions do
     |> exam_attempt_owner(account_id, cohort_id)
     |> order_by([s], desc: s.inserted_at, desc: s.id)
     |> limit(1)
+    |> lock("FOR UPDATE")
     |> Repo.one()
   end
 

@@ -3152,6 +3152,9 @@ msgstr ""
 msgid "Execution failed. Check the details below."
 msgstr ""
 
+msgid "Failed to submit the assessment session."
+msgstr ""
+
 #: lib/athena_web/live/learn_live/daily_challenge.ex:136
 #: lib/athena_web/live/learn_live/player.ex:1563
 #, elixir-autogen, elixir-format
@@ -3660,6 +3663,9 @@ msgstr ""
 #: lib/athena_web/live/learn_live/ticket_exam.ex:882
 #, elixir-autogen, elixir-format
 msgid "Submit"
+msgstr ""
+
+msgid "Time is up!"
 msgstr ""
 
 #: lib/athena_web/live/learn_live/exam.ex:1266
