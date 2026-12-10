@@ -2286,6 +2286,7 @@ defmodule AthenaWeb.BlockComponents do
         {"error", gettext("Danger"), "hero-x-circle", "text-error"}
       ])
       |> assign_new(:block_id, fn -> nil end)
+      |> assign_new(:formatting_only, fn -> false end)
 
     ~H"""
     <%!--
@@ -2551,6 +2552,7 @@ defmodule AthenaWeb.BlockComponents do
           </ul>
         </div>
         <button
+          :if={!@formatting_only}
           type="button"
           class="join-item btn btn-sm btn-ghost rounded-sm px-3"
           data-action="link"
@@ -2559,6 +2561,7 @@ defmodule AthenaWeb.BlockComponents do
           <.icon name="hero-link" class="size-5" />
         </button>
         <button
+          :if={!@formatting_only}
           type="button"
           class="join-item btn btn-sm btn-ghost rounded-sm px-3"
           data-action="image"
@@ -2575,6 +2578,7 @@ defmodule AthenaWeb.BlockComponents do
           <.icon name="hero-table-cells" class="size-5" />
         </button>
         <button
+          :if={!@formatting_only}
           type="button"
           class="join-item btn btn-sm btn-ghost rounded-sm px-3"
           data-action="dialogue"
@@ -2624,6 +2628,7 @@ defmodule AthenaWeb.BlockComponents do
           <.icon name="hero-trash" class="size-4" />
         </button>
         <label
+          :if={!@formatting_only}
           class="join-item btn btn-sm btn-ghost rounded-sm px-3 cursor-pointer text-info hover:bg-info/10"
           data-tippy-content={gettext("Import from .docx")}
         >

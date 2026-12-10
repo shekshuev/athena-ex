@@ -30,6 +30,8 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   use AthenaWeb, :live_view
 
+  import AthenaWeb.BlockComponents, only: [tiptap_toolbar: 1]
+
   import AthenaWeb.SurveyComponents,
     only: [question: 1, question_editor: 1, logic_editor: 1, logic_report: 1, prompt_text: 1]
 
@@ -457,16 +459,24 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
           <.field_label class="mb-1.5 block uppercase tracking-wide text-base-content/50">
             {gettext("Question")}
           </.field_label>
-          <div
-            id={"prompt-editor-#{@question.id}"}
-            phx-hook="TiptapEditor"
-            phx-update="ignore"
-            data-id={@question.id}
-            data-readonly={to_string(not @editable?)}
-            data-on-change="update_prompt"
-            data-content={Jason.encode!(@question.body)}
-            class="editor-wrapper prose prose-sm min-h-16 max-w-none rounded-sm border border-base-300 px-3 py-2"
-          >
+          <div class="editor-wrapper group/tiptap relative outline-none" tabindex="-1">
+            <.tiptap_toolbar
+              :if={@editable?}
+              mode={:edit}
+              block_id={@question.id}
+              formatting_only={true}
+            />
+            <div
+              id={"prompt-editor-#{@question.id}"}
+              phx-hook="TiptapEditor"
+              phx-update="ignore"
+              data-id={@question.id}
+              data-readonly={to_string(not @editable?)}
+              data-on-change="update_prompt"
+              data-content={Jason.encode!(@question.body)}
+              class="prose prose-sm min-h-16 max-w-none rounded-sm border border-base-300 px-3 py-2"
+            >
+            </div>
           </div>
         </div>
 
