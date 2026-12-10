@@ -408,9 +408,9 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
           id={"expand-#{@question.id}"}
           class="min-w-0 flex-1 text-left"
         >
-          <span class="block truncate font-medium">
-            {prompt_preview(@question)}
-            <span :if={@question.required} class="text-error">*</span>
+          <span class="flex items-baseline gap-1 font-medium">
+            <span class="min-w-0 truncate">{prompt_preview(@question)}</span>
+            <span :if={@question.required} class="shrink-0 text-error">*</span>
           </span>
           <span class="mt-0.5 flex items-center gap-1.5 text-xs text-base-content/50">
             <.icon name={type_icon(@question.type)} class="size-3.5" />
