@@ -1197,6 +1197,7 @@ defmodule AthenaWeb.SurveyComponents do
       </button>
 
       <form
+        id={"rule-action-#{@rule.id}"}
         phx-change="update_rule"
         phx-target={@target}
         class="mt-3 flex flex-wrap items-end gap-2 border-t border-base-300/60 pt-3"
@@ -1207,14 +1208,13 @@ defmodule AthenaWeb.SurveyComponents do
           type="select"
           name="action"
           value={to_string(@rule.action)}
-          options={action_options()}
+          options={action_options(@questions, @question)}
         />
         <.input
           :if={@rule.action == :goto_question}
           type="select"
           name="target_question_id"
           value={@rule.target_question_id}
-          prompt={gettext("Choose a question")}
           options={forward_question_options(@questions, @question)}
         />
         <.input
@@ -1222,7 +1222,6 @@ defmodule AthenaWeb.SurveyComponents do
           type="select"
           name="target_page"
           value={@rule.target_page}
-          prompt={gettext("Choose a page")}
           options={forward_page_options(@questions, @question)}
         />
       </form>
@@ -1435,13 +1434,16 @@ defmodule AthenaWeb.SurveyComponents do
   defp logic_word(:and), do: gettext("and")
   defp logic_word(:or), do: gettext("or")
 
-  defp action_options do
+  defp action_options(questions, question) do
     [
       {gettext("go to question"), "goto_question"},
       {gettext("go to page"), "goto_page"},
       {gettext("skip the next question"), "skip_question"},
       {gettext("end the survey"), "end_survey"}
     ]
+    |> Enum.reject(fn {_label, action} ->
+      action == "goto_page" and forward_page_options(questions, question) == []
+    end)
   end
 
   defp operator_options(measurement) do
@@ -1480,7 +1482,7 @@ defmodule AthenaWeb.SurveyComponents do
 
   defp forward_page_options(questions, question) do
     questions
-    |> Enum.filter(&(&1.position > question.position))
+    |> Enum.filter(&(&1.position > question.position and &1.page > question.page))
     |> Enum.map(& &1.page)
     |> Enum.uniq()
     |> Enum.sort()

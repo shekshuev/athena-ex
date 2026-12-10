@@ -66,6 +66,70 @@ defmodule AthenaWeb.LearnLive.PlayerSurveyTest do
   defp play(conn, course, section),
     do: live(conn, ~p"/learn/courses/#{course.id}/play/#{section.id}")
 
+  describe "conditional page jumps" do
+    test "jumps to the target page, resumes there, and reevaluates after going back", ctx do
+      enroll_individually(ctx.student, ctx.course)
+      owner = insert(:account)
+      {:ok, survey} = Surveys.create_survey(owner, %{"title" => "Page branching"})
+      {:ok, gate} = Surveys.add_question(survey, :scale)
+      {:ok, same_page} = Surveys.add_question(survey, :open_text)
+      {:ok, middle} = Surveys.add_question(survey, :open_text)
+      {:ok, target} = Surveys.add_question(survey, :open_text)
+      {:ok, middle} = Surveys.update_question(middle, %{"page" => 1})
+      {:ok, target} = Surveys.update_question(target, %{"page" => 2})
+
+      {:ok, _rule} =
+        Surveys.add_branch(survey, gate, %{
+          "action" => "goto_page",
+          "target_page" => 2,
+          "condition" => %{
+            "logic" => "and",
+            "clauses" => [
+              %{
+                "id" => Ecto.UUID.generate(),
+                "question_id" => gate.id,
+                "op" => "lte",
+                "value" => %{"number" => 2}
+              }
+            ]
+          }
+        })
+
+      {:ok, survey} = Surveys.publish_survey(survey)
+      block = survey_block(ctx.section, survey)
+      {:ok, lv, _html} = play(ctx.conn, ctx.course, ctx.section)
+
+      render_change(lv, "survey_answer", %{
+        "question_id" => gate.id,
+        "value" => %{"number" => "1"}
+      })
+
+      lv |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(lv, "#survey-question-#{target.id}")
+      refute has_element?(lv, "#survey-question-#{middle.id}")
+      assert [response] = Surveys.list_responses(survey.id)
+      assert response.current_question_id == target.id
+
+      {:ok, resumed, _html} = play(ctx.conn, ctx.course, ctx.section)
+      assert has_element?(resumed, "#survey-question-#{target.id}")
+
+      lv |> element("#survey-back-#{block.id}") |> render_click()
+      assert has_element?(lv, "#survey-question-#{gate.id}")
+
+      render_change(lv, "survey_answer", %{
+        "question_id" => gate.id,
+        "value" => %{"number" => "5"}
+      })
+
+      lv |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(lv, "#survey-question-#{same_page.id}")
+      lv |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(lv, "#survey-question-#{middle.id}")
+      lv |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(lv, "#survey-question-#{target.id}")
+    end
+  end
+
   describe "it behaves like a block, not like an exam" do
     setup ctx do
       enroll_individually(ctx.student, ctx.course)

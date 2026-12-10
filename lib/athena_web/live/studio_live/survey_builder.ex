@@ -989,7 +989,14 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
   def handle_event("update_rule", %{"rule_id" => rule_id} = params, socket) do
     attrs = Map.take(params, ["action", "target_question_id", "target_page"])
 
-    save_rule(socket, rule_id, attrs)
+    with :ok <- ensure_editable(socket),
+         {:ok, rule} <- fetch_rule(socket, rule_id),
+         {:ok, question} <- fetch_question(socket, rule.question_id) do
+      attrs = default_action_target(attrs, question, socket.assigns.questions)
+      save_rule(socket, rule_id, attrs)
+    else
+      {:error, reason} -> {:noreply, report(socket, reason)}
+    end
   end
 
   def handle_event("reorder_rules", %{"id" => rule_id, "new_index" => new_index} = params, socket) do
@@ -1355,6 +1362,24 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
       {:error, reason} -> {:noreply, report(socket, reason)}
     end
   end
+
+  # Changing the action submits before its target selector exists in the DOM.
+  # Save a complete action so the selector can render with a valid initial target.
+  defp default_action_target(%{"action" => "goto_question"} = attrs, question, questions) do
+    case Enum.find(questions, &(&1.position > question.position)) do
+      nil -> attrs
+      next -> Map.put_new(attrs, "target_question_id", next.id)
+    end
+  end
+
+  defp default_action_target(%{"action" => "goto_page"} = attrs, question, questions) do
+    case Enum.find(questions, &(&1.position > question.position and &1.page > question.page)) do
+      nil -> attrs
+      next -> Map.put_new(attrs, "target_page", next.page)
+    end
+  end
+
+  defp default_action_target(attrs, _question, _questions), do: attrs
 
   # A new rule starts as "if this question was answered, end the survey": both
   # halves are valid immediately, so the rule saves and the author edits it in

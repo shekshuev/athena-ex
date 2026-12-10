@@ -132,6 +132,31 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       assert rule.target_question_id == ctx.q3.id
     end
 
+    test "choosing a question action before its target field exists saves a usable target", ctx do
+      form = "#rule-action-#{ctx.rule.id}"
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_question"})
+
+      assert %{action: :goto_question, target_question_id: target} =
+               Surveys.get_branch(ctx.rule.id)
+
+      assert target == ctx.q2.id
+      assert has_element?(ctx.lv, "#{form} select[name=target_question_id]")
+
+      ctx.lv |> element(form) |> render_change(%{"target_question_id" => ctx.q3.id})
+      assert Surveys.get_branch(ctx.rule.id).target_question_id == ctx.q3.id
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "skip_question"})
+      assert %{action: :skip_question, target_question_id: nil} = Surveys.get_branch(ctx.rule.id)
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "end_survey"})
+      assert Surveys.get_branch(ctx.rule.id).action == :end_survey
+    end
+
+    test "a survey without later pages does not offer a page jump", ctx do
+      refute has_element?(ctx.lv, "#rule-action-#{ctx.rule.id} option[value=goto_page]")
+    end
+
     test "switching the action clears the target the old one used", ctx do
       render_change(ctx.lv, "update_rule", %{
         "rule_id" => ctx.rule.id,
@@ -251,6 +276,104 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       assert kept.id == first.id
       assert kept.op == first.op
       assert changed.op == :gte
+    end
+  end
+
+  describe "page jump actions" do
+    setup %{conn: conn, survey: survey} do
+      [gate, same_page, next_page, last_page] =
+        with_questions(survey, [:scale, :open_text, :open_text, :open_text])
+
+      {:ok, next_page} = Surveys.update_question(next_page, %{"page" => 1})
+      {:ok, last_page} = Surveys.update_question(last_page, %{"page" => 2})
+      {:ok, lv, _html} = builder(conn, survey)
+      lv |> element("#expand-#{gate.id}") |> render_click()
+      lv |> element("#add-rule-#{gate.id}") |> render_click()
+
+      %{
+        lv: lv,
+        gate: gate,
+        same_page: same_page,
+        next_page: next_page,
+        last_page: last_page,
+        rule: first_rule(survey)
+      }
+    end
+
+    test "switching between question and page actions supplies and saves the right target", ctx do
+      form = "#rule-action-#{ctx.rule.id}"
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+
+      assert %{action: :goto_page, target_page: 1, target_question_id: nil} =
+               Surveys.get_branch(ctx.rule.id)
+
+      refute has_element?(ctx.lv, "#{form} select[name=target_page] option[value='0']")
+      assert has_element?(ctx.lv, "#{form} select[name=target_page] option[value='1']")
+      assert has_element?(ctx.lv, "#{form} select[name=target_page] option[value='2']")
+
+      ctx.lv |> element(form) |> render_change(%{"target_page" => "2"})
+      assert Surveys.get_branch(ctx.rule.id).target_page == 2
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_question"})
+
+      assert %{action: :goto_question, target_page: nil, target_question_id: target} =
+               Surveys.get_branch(ctx.rule.id)
+
+      assert target == ctx.same_page.id
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+      assert Surveys.get_branch(ctx.rule.id).target_page == 1
+
+      {:ok, reopened, _html} = builder(ctx.conn, ctx.survey)
+      reopened |> element("#expand-#{ctx.gate.id}") |> render_click()
+
+      assert has_element?(
+               reopened,
+               "#{form} select[name=target_page] option[value='1'][selected]"
+             )
+    end
+
+    test "a page condition skips intermediate pages in preview and falls through when false",
+         ctx do
+      form = "#rule-action-#{ctx.rule.id}"
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+      ctx.lv |> element(form) |> render_change(%{"target_page" => "2"})
+
+      render_change(ctx.lv, "update_clause", %{
+        "rule_id" => ctx.rule.id,
+        "clause_id" => hd(ctx.rule.condition.clauses).id,
+        "question_id" => ctx.gate.id,
+        "op" => "lte",
+        "value" => %{"number" => "2"}
+      })
+
+      ctx.lv |> element("#start-preview") |> render_click()
+
+      render_change(ctx.lv, "preview_answer", %{
+        "question_id" => ctx.gate.id,
+        "value" => %{"number" => "1"}
+      })
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.last_page.id}")
+      refute has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.next_page.id}")
+
+      ctx.lv |> element("#preview-back") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.gate.id}")
+
+      render_change(ctx.lv, "preview_answer", %{
+        "question_id" => ctx.gate.id,
+        "value" => %{"number" => "5"}
+      })
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.same_page.id}")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.next_page.id}")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.last_page.id}")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-finished")
     end
   end
 
