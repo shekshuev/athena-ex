@@ -267,3 +267,29 @@ msgstr "Задание уже решено на 100 баллов."
 #, elixir-autogen, elixir-format
 msgid "New submissions are blocked because an earlier submission was rejected."
 msgstr "Отправка новых решений запрещена: одно из предыдущих решений отклонено."
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Please specify your other answer."
+msgstr "Заполните поле «Другое»."
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Choose an available answer."
+msgstr "Выберите доступный вариант ответа."
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "This question requires an answer."
+msgstr "Ответьте на обязательный вопрос."
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Choose at least %{count} answers."
+msgid_plural "Choose at least %{count} answers."
+msgstr[0] "Минимальное число выбранных вариантов: %{count}."
+msgstr[1] "Минимальное число выбранных вариантов: %{count}."
+msgstr[2] "Минимальное число выбранных вариантов: %{count}."
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Choose at most %{count} answers."
+msgid_plural "Choose at most %{count} answers."
+msgstr[0] "Максимальное число выбранных вариантов: %{count}."
+msgstr[1] "Максимальное число выбранных вариантов: %{count}."
+msgstr[2] "Максимальное число выбранных вариантов: %{count}."

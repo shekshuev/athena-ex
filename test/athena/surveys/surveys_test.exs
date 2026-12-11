@@ -13,6 +13,22 @@ defmodule Athena.Surveys.SurveysTest do
   defp owner, do: insert(:account, role: insert(:role, permissions: ["surveys.read"]))
 
   describe "creation" do
+    test "all-at-once mode cannot discard existing branching rules" do
+      survey = insert(:survey)
+      question = insert(:survey_question, survey: survey)
+      insert(:survey_branch, survey: survey, question: question)
+
+      assert {:error, changeset} =
+               Surveys.update_survey(survey, %{"settings" => %{"pagination" => "all_at_once"}})
+
+      assert changeset.errors[:settings]
+
+      assert {:ok, changed} =
+               Surveys.update_survey(survey, %{"settings" => %{"pagination" => "by_page"}})
+
+      assert changed.settings.pagination == :by_page
+    end
+
     test "ownership comes from the user, never from the form" do
       user = owner()
       impostor = Ecto.UUID.generate()

@@ -11873,3 +11873,116 @@ msgstr ""
 
 msgid "Never used"
 msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_results.ex:177
+#, elixir-autogen, elixir-format
+msgid "CSV with analysis codes"
+msgstr ""
+
+#: lib/athena_web/live/learn_live/player.ex:313
+#, elixir-autogen, elixir-format
+msgid "Continue survey"
+msgstr ""
+
+#: lib/athena_web/components/survey_components.ex:762
+#, elixir-autogen, elixir-format
+msgid "Negative answer code"
+msgstr ""
+
+#: lib/athena_web/components/survey_components.ex:642
+#, elixir-autogen, elixir-format
+msgid "Other answer code"
+msgstr ""
+
+#: lib/athena_web/live/learn_live/player.ex:301
+#: lib/athena_web/live/studio_live/survey_builder.ex:635
+#, elixir-autogen, elixir-format
+msgid "Please take part in this survey. Your answers matter to us."
+msgstr ""
+
+#: lib/athena_web/components/survey_components.ex:755
+#, elixir-autogen, elixir-format
+msgid "Positive answer code"
+msgstr ""
+
+#: lib/athena_web/components/survey_components.ex:630
+#, elixir-autogen, elixir-format
+msgid "Question code"
+msgstr ""
+
+#: lib/athena_web/live/learn_live/player.ex:313
+#: lib/athena_web/live/studio_live/survey_builder.ex:638
+#, elixir-autogen, elixir-format
+msgid "Start survey"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:375
+#, elixir-autogen, elixir-format
+msgid "Thank you"
+msgstr ""
+
+#: lib/athena_web/live/learn_live/player.ex:283
+#: lib/athena_web/live/studio_live/survey_builder.ex:648
+#, elixir-autogen, elixir-format
+msgid "Thank you for taking part in this survey."
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:200
+#, elixir-autogen, elixir-format
+msgid "Welcome"
+msgstr ""
+
+#: lib/athena_web/live/learn_live/player.ex:304
+#, elixir-autogen, elixir-format
+msgid "You have an unfinished survey. Continue where you left off."
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_results.ex:179
+#, elixir-autogen, elixir-format
+msgid "Stable question and answer codes"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1600
+#, elixir-autogen, elixir-format
+msgid "All questions at once"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1598
+#, elixir-autogen, elixir-format
+msgid "By survey pages"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1598
+#, elixir-autogen, elixir-format
+msgid "One question at a time"
+msgstr ""
+
+#: lib/athena_web/components/survey_components.ex:66
+#, elixir-autogen, elixir-format
+msgid "Question %{number} of %{total}"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:200
+#, elixir-autogen, elixir-format
+msgid "Question display"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1681
+#, elixir-autogen, elixir-format
+msgid "Switch to a paginated display before adding branching rules."
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1738
+#, elixir-autogen, elixir-format
+msgid "Enter a code for every answer option before publishing."
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1718
+#, elixir-autogen, elixir-format
+msgid "That page no longer exists. Please try moving the question again."
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1721
+#, elixir-autogen, elixir-format
+msgid "This page has incoming branching rules. Keep a question on it or change those rules first."
+msgstr ""

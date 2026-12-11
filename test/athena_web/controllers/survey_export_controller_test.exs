@@ -67,6 +67,25 @@ defmodule AthenaWeb.SurveyExportControllerTest do
   end
 
   describe "the file" do
+    test "coded CSV uses named question and answer codes", ctx do
+      {:ok, question} = Surveys.add_question(ctx.survey, :single_choice, %{"code" => "REGION"})
+      [a, b] = question.config["options"]
+
+      {:ok, question} =
+        Surveys.update_question(question, %{
+          "config" => Map.put(question.config, "options", [Map.put(a, "code", "URBAN"), b])
+        })
+
+      record = insert(:survey_response, survey: ctx.survey)
+      {:ok, _} = Surveys.save_answer(record, question, %{"choice_id" => a["id"]})
+      conn = get(ctx.conn, ~p"/studio/surveys/#{ctx.survey.id}/export.csv?coded=true")
+      csv = response(conn, 200)
+      assert csv =~ "REGION"
+      assert csv =~ "URBAN"
+      refute csv =~ a["id"]
+      assert hd(get_resp_header(conn, "content-disposition")) =~ "_coded.csv"
+    end
+
     test "is sent as a CSV attachment named after the survey", ctx do
       answer(ctx.survey, ctx.question, "It was good")
 

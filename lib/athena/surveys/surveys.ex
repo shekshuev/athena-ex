@@ -11,7 +11,16 @@ defmodule Athena.Surveys.Surveys do
   alias Athena.Identity.Acl
   alias Athena.Repo
   alias Athena.Audit
-  alias Athena.Surveys.{Survey, SurveyBranch, SurveyQuestion, SurveyResponse}
+
+  alias Athena.Surveys.{
+    Branches,
+    Codes,
+    Questions,
+    Survey,
+    SurveyBranch,
+    SurveyQuestion,
+    SurveyResponse
+  }
 
   @doc """
   Flop-paginated list of the surveys `user` may read, scoped through
@@ -62,7 +71,20 @@ defmodule Athena.Surveys.Surveys do
   def update_survey(%Survey{} = survey, attrs) do
     survey
     |> Survey.changeset(Map.delete(normalize(attrs), "owner_id"))
+    |> validate_pagination()
     |> Repo.update()
+  end
+
+  defp validate_pagination(changeset) do
+    case Ecto.Changeset.get_change(changeset, :settings) do
+      %{changes: %{pagination: :all_at_once}} ->
+        if Branches.any_branches?(changeset.data.id),
+          do: Ecto.Changeset.add_error(changeset, :settings, "branching requires pagination"),
+          else: changeset
+
+      _ ->
+        changeset
+    end
   end
 
   @doc "Changeset for the survey settings form."
@@ -100,17 +122,24 @@ defmodule Athena.Surveys.Surveys do
   """
   @spec publish(Survey.t()) :: {:ok, Survey.t()} | {:error, Ecto.Changeset.t() | atom()}
   def publish(%Survey{} = survey) do
-    if question_count(survey) == 0 do
-      Audit.warning("survey.publish_refused", survey_id: survey.id, reason: :no_questions)
-      {:error, :no_questions}
-    else
-      survey
-      |> Ecto.Changeset.change(%{status: :published, published_at: now()})
-      |> Repo.update()
-      |> Audit.on_ok(
-        "survey.published",
-        &[survey_id: &1.id, title: &1.title, questions: question_count(&1)]
-      )
+    questions = Questions.list_questions(survey.id)
+
+    cond do
+      questions == [] ->
+        Audit.warning("survey.publish_refused", survey_id: survey.id, reason: :no_questions)
+        {:error, :no_questions}
+
+      not Enum.all?(questions, &Codes.complete?/1) ->
+        {:error, :missing_answer_codes}
+
+      true ->
+        survey
+        |> Ecto.Changeset.change(%{status: :published, published_at: now()})
+        |> Repo.update()
+        |> Audit.on_ok(
+          "survey.published",
+          &[survey_id: &1.id, title: &1.title, questions: question_count(&1)]
+        )
     end
   end
 
@@ -182,6 +211,8 @@ defmodule Athena.Surveys.Surveys do
     |> Survey.changeset(%{
       "title" => "#{survey.title} (copy)",
       "description" => survey.description,
+      "welcome" => survey.welcome,
+      "thank_you" => survey.thank_you,
       "owner_id" => user.id,
       "source_survey_id" => survey.id,
       "settings" => Map.from_struct(survey.settings || %{})
@@ -200,6 +231,7 @@ defmodule Athena.Surveys.Surveys do
       attrs = %{
         "survey_id" => copy.id,
         "position" => question.position,
+        "code" => question.code,
         "page" => question.page,
         "type" => question.type,
         "body" => question.body,

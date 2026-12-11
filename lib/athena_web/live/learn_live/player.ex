@@ -28,7 +28,7 @@ defmodule AthenaWeb.LearnLive.Player do
   alias Athena.Surveys.Flow
   alias AthenaWeb.LearnLive.EngagementSignals
 
-  import AthenaWeb.SurveyComponents, only: [question: 1]
+  import AthenaWeb.SurveyComponents, only: [question: 1, survey_message: 1, survey_screen: 1]
   import AthenaWeb.BlockComponents
 
   @doc """
@@ -277,11 +277,41 @@ defmodule AthenaWeb.LearnLive.Player do
         <.icon name="hero-check-circle" class="size-6 shrink-0 text-success" />
         <div class="text-sm">
           <p class="font-bold">{gettext("Thank you, your answers are in.")}</p>
+          <.survey_message
+            id={"survey-thank-you-#{@block.id}"}
+            content={@state.survey.thank_you}
+            fallback={gettext("Thank you for taking part in this survey.")}
+          />
           <p class="mt-1 text-base-content/60">
             {gettext("Answers from your group are reported together, never one by one.")}
           </p>
         </div>
       </div>
+    </.survey_shell>
+    """
+  end
+
+  defp survey_block(%{state: %{entered?: false}} = assigns) do
+    ~H"""
+    <.survey_shell title={@block.content["title_override"] || @state.survey.title}>
+      <.survey_message
+        :if={is_nil(@state.response)}
+        id={"survey-welcome-#{@block.id}"}
+        content={@state.survey.welcome}
+        fallback={gettext("Please take part in this survey. Your answers matter to us.")}
+      />
+      <p :if={@state.response} class="text-sm text-base-content/70">
+        {gettext("You have an unfinished survey. Continue where you left off.")}
+      </p>
+      <.button
+        id={"survey-start-#{@block.id}"}
+        variant="primary"
+        class="mt-5"
+        phx-click="survey_start"
+        phx-value-block_id={@block.id}
+      >
+        {if @state.response, do: gettext("Continue survey"), else: gettext("Start survey")}
+      </.button>
     </.survey_shell>
     """
   end
@@ -298,7 +328,7 @@ defmodule AthenaWeb.LearnLive.Player do
       </p>
       <div class="flex flex-wrap gap-2">
         <.button
-          :if={@state.history != []}
+          :if={@state.survey.settings.allow_back && @state.history != []}
           variant="ghost"
           size="sm"
           phx-click="survey_back"
@@ -345,11 +375,14 @@ defmodule AthenaWeb.LearnLive.Player do
         </span>
       </div>
 
-      <.question
-        question={@state.current}
+      <.survey_screen
+        id={"survey-screen-#{@block.id}"}
+        flow={@state.flow}
+        current={@state.current}
         mode={:play}
         answers={@state.answers}
         event="survey_answer"
+        errors={@state.errors}
       />
 
       <div class="mt-5 flex flex-wrap items-center gap-2">
@@ -373,7 +406,7 @@ defmodule AthenaWeb.LearnLive.Player do
           {gettext("Next")}
         </.button>
         <button
-          :if={!@state.current.required}
+          :if={!@state.current.required && @state.survey.settings.pagination == :one_per_page}
           type="button"
           phx-click="survey_skip"
           phx-value-block_id={@block.id}
@@ -448,15 +481,18 @@ defmodule AthenaWeb.LearnLive.Player do
   # Answers given on this path, counted per question rather than per stored
   # row so a matrix counts once however many rows it has.
   defp survey_answered_count(state) do
+    path = state.flow |> Flow.screen_path(state.answers) |> MapSet.new(& &1.id)
+
     state.answers
     |> Map.keys()
     |> Enum.map(fn {question_id, _row} -> question_id end)
+    |> Enum.filter(&MapSet.member?(path, &1))
     |> Enum.uniq()
     |> length()
   end
 
   defp survey_path_length(state) do
-    max(length(Surveys.visible_questions(state.flow, state.answers)), 1)
+    max(length(Flow.screen_path(state.flow, state.answers)), 1)
   end
 
   # -- survey helpers -------------------------------------------------------
@@ -464,7 +500,7 @@ defmodule AthenaWeb.LearnLive.Player do
   @doc false
   defp fetch_survey(socket, block_id) do
     case Map.get(socket.assigns.survey_state || %{}, block_id) do
-      %{status: :open} = state -> {:ok, state}
+      %{status: :open, entered?: true} = state -> {:ok, state}
       _ -> :error
     end
   end
@@ -475,7 +511,7 @@ defmodule AthenaWeb.LearnLive.Player do
   @doc false
   defp find_survey(socket, question_id) do
     Enum.find_value(socket.assigns.survey_state || %{}, :error, fn {block_id, state} ->
-      with %{status: :open, flow: flow} <- state,
+      with %{status: :open, entered?: true, flow: flow} <- state,
            %{} <- Flow.question(flow, question_id) do
         {:ok, block_id, state}
       else
@@ -523,11 +559,28 @@ defmodule AthenaWeb.LearnLive.Player do
   # `ensure_response/2` first, and advancing without one would mean losing the
   # resume point silently.
   @doc false
+  defp advance_survey(socket, _block_id, %{current: nil}), do: {:noreply, socket}
+
   defp advance_survey(socket, block_id, %{response: %{}} = state) do
-    case Surveys.next_question(state.flow, state.current, state.answers) do
+    case Flow.screen_errors(state.flow, state.current, state.answers) do
+      errors when map_size(errors) == 0 ->
+        do_advance_survey(socket, block_id, state)
+
+      errors ->
+        {:noreply,
+         put_survey_state(socket, block_id, %{state | errors: Map.merge(state.errors, errors)})}
+    end
+  end
+
+  defp do_advance_survey(socket, block_id, state) do
+    case Flow.next_screen(state.flow, state.current, state.answers) do
       :end ->
         {:noreply,
-         put_survey_state(socket, block_id, %{state | current: nil, history: state.history})}
+         put_survey_state(socket, block_id, %{
+           state
+           | current: nil,
+             history: [state.current.id | state.history]
+         })}
 
       {:question, next} ->
         Surveys.advance_response(state.response, next.id)
@@ -544,6 +597,20 @@ defmodule AthenaWeb.LearnLive.Player do
   @doc false
   defp put_survey_state(socket, block_id, state) do
     assign(socket, :survey_state, Map.put(socket.assigns.survey_state, block_id, state))
+  end
+
+  defp validate_submission(socket, block_id, state) do
+    errors = Flow.path_errors(state.flow, state.answers)
+
+    if map_size(errors) == 0 do
+      :ok
+    else
+      current =
+        Enum.find(Flow.screen_path(state.flow, state.answers), &Map.has_key?(errors, &1.id))
+
+      {:invalid_answers,
+       put_survey_state(socket, block_id, %{state | current: current, history: [], errors: errors})}
+    end
   end
 
   @doc false
@@ -604,6 +671,8 @@ defmodule AthenaWeb.LearnLive.Player do
           answers: response_answers(response),
           current: resume_point(flow, response),
           history: [],
+          entered?: false,
+          errors: %{},
           status: survey_status(survey, response)
         }
     end
@@ -1163,12 +1232,23 @@ defmodule AthenaWeb.LearnLive.Player do
       case Surveys.save_answer(state.response, question, value) do
         {:ok, answer} ->
           answers = Map.put(state.answers, {question.id, answer.row_key}, answer)
-          {:noreply, put_survey_state(socket, block_id, %{state | answers: answers})}
+
+          {:noreply,
+           put_survey_state(socket, block_id, %{
+             state
+             | answers: answers,
+               errors: Map.delete(state.errors, question.id)
+           })}
+
+        {:error, changeset} when question.type in [:single_choice, :multiple_choice] ->
+          candidate = Ecto.Changeset.apply_changes(changeset)
+          errors = Map.put(state.errors, question.id, Enum.map(changeset.errors, &elem(&1, 1)))
+          answers = Map.put(state.answers, {question.id, candidate.row_key}, candidate)
+
+          {:noreply,
+           put_survey_state(socket, block_id, %{state | answers: answers, errors: errors})}
 
         {:error, _changeset} ->
-          # A malformed value is dropped rather than stored as nothing: a
-          # blank is a different finding from a bad entry, and the student
-          # still sees what they typed.
           {:noreply, put_survey_state(socket, block_id, state)}
       end
     else
@@ -1176,8 +1256,18 @@ defmodule AthenaWeb.LearnLive.Player do
     end
   end
 
+  def handle_event("survey_start", %{"block_id" => block_id}, socket) do
+    with %{status: :open} = state <- Map.get(socket.assigns.survey_state || %{}, block_id),
+         {:ok, state} <- ensure_response(state, socket) do
+      {:noreply, put_survey_state(socket, block_id, %{state | entered?: true})}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
   def handle_event("survey_skip", %{"block_id" => block_id}, socket) do
     with {:ok, state} <- fetch_survey(socket, block_id),
+         :one_per_page <- state.survey.settings.pagination,
          %{} = question <- state.current,
          {:ok, state} <- ensure_response(state, socket),
          {:ok, answer} <- Surveys.skip_answer(state.response, question) do
@@ -1213,7 +1303,9 @@ defmodule AthenaWeb.LearnLive.Player do
 
   def handle_event("survey_submit", %{"block_id" => block_id}, socket) do
     with {:ok, state} <- fetch_survey(socket, block_id),
+         true <- is_nil(state.current),
          {:ok, state} <- ensure_response(state, socket),
+         :ok <- validate_submission(socket, block_id, state),
          {:ok, response} <- Surveys.complete_response(state.response) do
       socket =
         put_survey_state(socket, block_id, %{
@@ -1228,6 +1320,7 @@ defmodule AthenaWeb.LearnLive.Player do
       # the player needs no special case.
       {:noreply, complete_survey_gate(socket, block_id)}
     else
+      {:invalid_answers, socket} -> {:noreply, socket}
       _ -> {:noreply, socket}
     end
   end

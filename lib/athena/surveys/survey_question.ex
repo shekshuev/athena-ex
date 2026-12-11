@@ -19,7 +19,7 @@ defmodule Athena.Surveys.SurveyQuestion do
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Athena.Surveys.{QuestionTypes, Survey}
+  alias Athena.Surveys.{Codes, QuestionTypes, Survey}
   alias Athena.Content.Tiptap
 
   @type t :: %__MODULE__{}
@@ -28,6 +28,7 @@ defmodule Athena.Surveys.SurveyQuestion do
   @foreign_key_type :binary_id
 
   schema "survey_questions" do
+    field :code, :string
     field :position, :integer, default: 0
     field :page, :integer, default: 0
     field :type, Ecto.Enum, values: QuestionTypes.all()
@@ -45,15 +46,33 @@ defmodule Athena.Surveys.SurveyQuestion do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(question, attrs) do
     question
-    |> cast(attrs, [:position, :page, :type, :body, :help_text, :required, :config, :survey_id])
+    |> cast(attrs, [
+      :code,
+      :position,
+      :page,
+      :type,
+      :body,
+      :help_text,
+      :required,
+      :config,
+      :survey_id
+    ])
+    |> update_change(:code, &normalize_code/1)
     |> update_change(:body, &Tiptap.strip_colors/1)
-    |> validate_required([:type, :body, :survey_id])
+    |> validate_required([:code, :type, :body, :survey_id])
+    |> validate_format(:code, ~r/^[A-Za-z][A-Za-z0-9_]*$/)
+    |> validate_length(:code, max: 64)
+    |> unique_constraint(:code, name: :survey_questions_survey_id_code_index)
     |> validate_number(:position, greater_than_or_equal_to: 0)
     |> validate_number(:page, greater_than_or_equal_to: 0)
     |> validate_length(:help_text, max: 500)
     |> foreign_key_constraint(:survey_id)
     |> validate_config_by_type()
+    |> Codes.validate_config()
   end
+
+  defp normalize_code(code) when is_binary(code), do: code |> String.trim() |> String.upcase()
+  defp normalize_code(code), do: code
 
   # Mirrors `Athena.Content.Block.validate_content_by_type/1`: validate the
   # type-specific map through its embedded schema, then write back the
@@ -66,7 +85,9 @@ defmodule Athena.Surveys.SurveyQuestion do
 
       type ->
         type
-        |> QuestionTypes.config_changeset(get_field(changeset, :config) || %{})
+        |> QuestionTypes.config_changeset(
+          Codes.normalize_config(get_field(changeset, :config) || %{})
+        )
         |> apply_config_changes(changeset)
     end
   end

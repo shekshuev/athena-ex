@@ -94,6 +94,7 @@ defmodule Athena.Factory do
   """
   def survey_question_factory do
     %SurveyQuestion{
+      code: sequence(:survey_question_code, &"FIXTURE_Q#{&1}"),
       survey: build(:survey),
       type: :scale,
       body: tiptap_doc("How clear was this topic?"),
@@ -155,8 +156,10 @@ defmodule Athena.Factory do
   """
   def choice_config(labels) do
     options =
-      Enum.map(labels, fn label ->
-        %{"id" => Ecto.UUID.generate(), "text" => label}
+      labels
+      |> Enum.with_index(1)
+      |> Enum.map(fn {label, index} ->
+        %{"id" => Ecto.UUID.generate(), "text" => label, "code" => to_string(index)}
       end)
 
     {%{"options" => options, "other_allowed" => false, "randomize" => false},

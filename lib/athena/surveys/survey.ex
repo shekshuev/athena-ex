@@ -8,7 +8,7 @@ defmodule Athena.Surveys.Survey do
   course by a `:survey` block (`Athena.Content.SurveyRef`). That reference is
   the only way students reach it. It is not graded and earns no XP.
 
-  `description` stores a TipTap/ProseMirror JSON document (jsonb), the same as
+  `description`, `welcome` and `thank_you` store TipTap/ProseMirror JSON documents (jsonb), the same as
   `Athena.Announcements.Announcement.body`.
 
   `owner_id` is a bare id with no foreign key and no `belongs_to`, the
@@ -51,6 +51,8 @@ defmodule Athena.Surveys.Survey do
   schema "surveys" do
     field :title, :string
     field :description, :map
+    field :welcome, :map
+    field :thank_you, :map
     field :status, Ecto.Enum, values: [:draft, :published, :closed, :archived], default: :draft
     field :owner_id, :binary_id
     field :source_survey_id, :binary_id
@@ -68,7 +70,17 @@ defmodule Athena.Surveys.Survey do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(survey, attrs) do
     survey
-    |> cast(attrs, [:title, :description, :status, :owner_id, :source_survey_id])
+    |> cast(attrs, [
+      :title,
+      :description,
+      :welcome,
+      :thank_you,
+      :status,
+      :owner_id,
+      :source_survey_id
+    ])
+    |> update_change(:welcome, &Athena.Content.Tiptap.strip_colors/1)
+    |> update_change(:thank_you, &Athena.Content.Tiptap.strip_colors/1)
     |> cast_embed(:settings, with: &SurveySettings.changeset/2)
     |> validate_required([:title, :owner_id, :status])
     |> validate_length(:title, max: 200)

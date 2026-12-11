@@ -19,6 +19,7 @@ defmodule Athena.Surveys.QuestionTypesTest do
       Map.merge(
         %{
           "survey_id" => survey.id,
+          "code" => "Q1",
           "type" => type,
           "body" => tiptap_doc("Question"),
           "config" => config

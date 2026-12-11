@@ -132,6 +132,31 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       assert rule.target_question_id == ctx.q3.id
     end
 
+    test "choosing a question action before its target field exists saves a usable target", ctx do
+      form = "#rule-action-#{ctx.rule.id}"
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_question"})
+
+      assert %{action: :goto_question, target_question_id: target} =
+               Surveys.get_branch(ctx.rule.id)
+
+      assert target == ctx.q2.id
+      assert has_element?(ctx.lv, "#{form} select[name=target_question_id]")
+
+      ctx.lv |> element(form) |> render_change(%{"target_question_id" => ctx.q3.id})
+      assert Surveys.get_branch(ctx.rule.id).target_question_id == ctx.q3.id
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "skip_question"})
+      assert %{action: :skip_question, target_question_id: nil} = Surveys.get_branch(ctx.rule.id)
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "end_survey"})
+      assert Surveys.get_branch(ctx.rule.id).action == :end_survey
+    end
+
+    test "a survey without later pages does not offer a page jump", ctx do
+      refute has_element?(ctx.lv, "#rule-action-#{ctx.rule.id} option[value=goto_page]")
+    end
+
     test "switching the action clears the target the old one used", ctx do
       render_change(ctx.lv, "update_rule", %{
         "rule_id" => ctx.rule.id,
@@ -254,6 +279,170 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     end
   end
 
+  describe "page jump actions" do
+    setup %{conn: conn, survey: survey} do
+      [gate, same_page, next_page, last_page] =
+        with_questions(survey, [:scale, :open_text, :open_text, :open_text])
+
+      {:ok, next_page} = Surveys.update_question(next_page, %{"page" => 1})
+      {:ok, last_page} = Surveys.update_question(last_page, %{"page" => 2})
+      {:ok, lv, _html} = builder(conn, survey)
+      lv |> element("#expand-#{gate.id}") |> render_click()
+      lv |> element("#add-rule-#{gate.id}") |> render_click()
+
+      %{
+        lv: lv,
+        gate: gate,
+        same_page: same_page,
+        next_page: next_page,
+        last_page: last_page,
+        rule: first_rule(survey)
+      }
+    end
+
+    test "by-page preview shows the entire page, branches from its second question and goes back",
+         ctx do
+      ctx.lv
+      |> element("#survey-display-form")
+      |> render_change(%{"display" => %{"pagination" => "by_page"}})
+
+      assert Surveys.get_survey(ctx.survey.id).settings.pagination == :by_page
+      ctx.lv |> element("#delete-rule-#{ctx.rule.id}") |> render_click()
+      ctx.lv |> element("#expand-#{ctx.same_page.id}") |> render_click()
+      ctx.lv |> element("#add-rule-#{ctx.same_page.id}") |> render_click()
+      rule = first_rule(ctx.survey)
+      form = "#rule-action-#{rule.id}"
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+      ctx.lv |> element(form) |> render_change(%{"target_page" => "2"})
+
+      ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0", "Page 1 of 3")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.gate.id}")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.same_page.id}")
+      refute has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.next_page.id}")
+
+      render_change(ctx.lv, "preview_answer", %{
+        "question_id" => ctx.same_page.id,
+        "value" => %{"text" => "Jump"}
+      })
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-2", "Page 3 of 3")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.last_page.id}")
+      ctx.lv |> element("#preview-back") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.same_page.id}")
+      assert Athena.Repo.aggregate(SurveyResponse, :count) == 0
+      assert Athena.Repo.aggregate(SurveyAnswer, :count) == 0
+    end
+
+    test "all-at-once preview shows every page with separators", ctx do
+      ctx.lv |> element("#delete-rule-#{ctx.rule.id}") |> render_click()
+
+      ctx.lv
+      |> element("#survey-display-form")
+      |> render_change(%{"display" => %{"pagination" => "all_at_once"}})
+
+      ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
+      for page <- 0..2, do: assert(has_element?(ctx.lv, "#preview-screen-page-#{page}"))
+
+      for question <- [ctx.gate, ctx.same_page, ctx.next_page, ctx.last_page],
+          do: assert(has_element?(ctx.lv, "#preview-screen #survey-question-#{question.id}"))
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-finished")
+    end
+
+    test "one-question mode still indicates which survey page the question belongs to", ctx do
+      ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0", "Question 1 of 2")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0", "Question 2 of 2")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-1", "Page 2 of 3")
+    end
+
+    test "switching between question and page actions supplies and saves the right target", ctx do
+      form = "#rule-action-#{ctx.rule.id}"
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+
+      assert %{action: :goto_page, target_page: 1, target_question_id: nil} =
+               Surveys.get_branch(ctx.rule.id)
+
+      refute has_element?(ctx.lv, "#{form} select[name=target_page] option[value='0']")
+      assert has_element?(ctx.lv, "#{form} select[name=target_page] option[value='1']")
+      assert has_element?(ctx.lv, "#{form} select[name=target_page] option[value='2']")
+
+      ctx.lv |> element(form) |> render_change(%{"target_page" => "2"})
+      assert Surveys.get_branch(ctx.rule.id).target_page == 2
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_question"})
+
+      assert %{action: :goto_question, target_page: nil, target_question_id: target} =
+               Surveys.get_branch(ctx.rule.id)
+
+      assert target == ctx.same_page.id
+
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+      assert Surveys.get_branch(ctx.rule.id).target_page == 1
+
+      {:ok, reopened, _html} = builder(ctx.conn, ctx.survey)
+      reopened |> element("#expand-#{ctx.gate.id}") |> render_click()
+
+      assert has_element?(
+               reopened,
+               "#{form} select[name=target_page] option[value='1'][selected]"
+             )
+    end
+
+    test "a page condition skips intermediate pages in preview and falls through when false",
+         ctx do
+      form = "#rule-action-#{ctx.rule.id}"
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+      ctx.lv |> element(form) |> render_change(%{"target_page" => "2"})
+
+      render_change(ctx.lv, "update_clause", %{
+        "rule_id" => ctx.rule.id,
+        "clause_id" => hd(ctx.rule.condition.clauses).id,
+        "question_id" => ctx.gate.id,
+        "op" => "lte",
+        "value" => %{"number" => "2"}
+      })
+
+      ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
+
+      render_change(ctx.lv, "preview_answer", %{
+        "question_id" => ctx.gate.id,
+        "value" => %{"number" => "1"}
+      })
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.last_page.id}")
+      refute has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.next_page.id}")
+
+      ctx.lv |> element("#preview-back") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.gate.id}")
+
+      render_change(ctx.lv, "preview_answer", %{
+        "question_id" => ctx.gate.id,
+        "value" => %{"number" => "5"}
+      })
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.same_page.id}")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.next_page.id}")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-modal #survey-question-#{ctx.last_page.id}")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-finished")
+    end
+  end
+
   describe "the logic check panel" do
     test "reports sound logic", %{conn: conn, survey: survey} do
       [q1, _q2] = with_questions(survey, [:scale, :open_text])
@@ -328,6 +517,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
 
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
       assert preview_html(lv) =~ "Rate the pace"
       assert preview_html(lv) =~ "Nothing here is saved"
 
@@ -364,6 +554,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -397,6 +588,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -410,6 +602,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "an invalid answer is ignored rather than stored as nothing", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -424,6 +617,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "back retraces the path actually taken", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       refute has_element?(lv, "#preview-back")
 
@@ -436,6 +630,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "answers are remembered when stepping back", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -451,6 +646,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "reaching the end says so and counts the path", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       for _ <- 1..3, do: lv |> element("#preview-next") |> render_click()
 
@@ -460,6 +656,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "starting over clears the answers", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -468,6 +665,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       lv |> element("#preview-next") |> render_click()
       lv |> element("#preview-restart") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       assert preview_html(lv) =~ "Rate the pace"
       refute preview_html(lv) =~ ~r/value="4"[^>]*checked/
@@ -476,6 +674,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "closing dismisses it", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       lv |> element("#close-preview") |> render_click()
 
@@ -491,6 +690,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       {:ok, lv, _html} = builder(conn, survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_hook(lv, "survey_rank", %{
         "questionId" => ranking.id,
@@ -547,6 +747,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       # Reading is not editing: an author must be able to see what students
       # are being asked even when the structure is frozen.
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
       assert preview_html(lv) =~ "Nothing here is saved"
     end
   end

@@ -34,6 +34,108 @@ defmodule AthenaWeb.StudioLive.SurveyBuilderTest do
 
   defp builder(conn, survey), do: live(conn, ~p"/studio/surveys/#{survey.id}/builder")
 
+  describe "analysis codes and rich messages" do
+    test "every choice code including Other is entered manually before publishing", ctx do
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+      view |> element("#add-single_choice") |> render_click()
+      [question] = Surveys.list_questions(ctx.survey.id)
+      assert Enum.all?(question.config["options"], &is_nil(&1["code"]))
+      view |> element("#publish-survey") |> render_click()
+      assert Surveys.get_survey(ctx.survey.id).status == :draft
+
+      for {option, code} <- Enum.zip(question.config["options"], ["AGREE", "DISAGREE"]) do
+        view
+        |> element("#entry-code-#{question.id}-#{option["id"]}")
+        |> render_change(%{"text" => code})
+      end
+
+      render_click(view, "toggle_config_flag", %{
+        "question_id" => question.id,
+        "key" => "other_allowed"
+      })
+
+      refute Surveys.get_question(question.id).config["other_code"]
+      view |> element("#publish-survey") |> render_click()
+      assert Surveys.get_survey(ctx.survey.id).status == :draft
+
+      render_change(view, "update_config", %{
+        "question_id" => question.id,
+        "config" => %{"other_code" => "WRITE_IN"}
+      })
+
+      view |> element("#publish-survey") |> render_click()
+      assert Surveys.get_survey(ctx.survey.id).status == :published
+      assert Surveys.get_question(question.id).config["other_code"] == "WRITE_IN"
+    end
+
+    test "preview starts with welcome and ends with thank you", ctx do
+      {:ok, _question} = Surveys.add_question(ctx.survey, :scale)
+
+      {:ok, _survey} =
+        Surveys.update_survey(ctx.survey, %{
+          "welcome" => tiptap_doc("Preview-welcome"),
+          "thank_you" => tiptap_doc("Preview-thanks")
+        })
+
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+      assert has_element?(view, "#survey-welcome-card")
+      assert has_element?(view, "#survey-thank_you-card")
+      refute has_element?(view, "#survey-messages summary")
+      view |> element("#start-preview") |> render_click()
+      assert has_element?(view, "#preview-welcome-content[data-content*='Preview-welcome']")
+      refute has_element?(view, "#preview-modal [id^=survey-question-]")
+      view |> element("#preview-start") |> render_click()
+      refute has_element?(view, "#preview-welcome")
+      assert has_element?(view, "#preview-modal [id^=survey-question-]")
+      view |> element("#preview-next") |> render_click()
+      assert has_element?(view, "#preview-thank-you-content[data-content*='Preview-thanks']")
+      view |> element("#preview-restart") |> render_click()
+      assert has_element?(view, "#preview-welcome-content")
+      refute has_element?(view, "#preview-thank-you-content")
+    end
+
+    test "question and option codes can be edited in their forms", ctx do
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+      view |> element("#add-single_choice") |> render_click()
+      [question] = Surveys.list_questions(ctx.survey.id)
+      view |> element("#question-code-#{question.id}") |> render_change(%{"code" => "ATTITUDE"})
+      assert Surveys.get_question(question.id).code == "ATTITUDE"
+      [option | _] = question.config["options"]
+
+      view
+      |> element("#entry-code-#{question.id}-#{option["id"]}")
+      |> render_change(%{"text" => "AGREE"})
+
+      assert hd(Surveys.get_question(question.id).config["options"])["code"] == "AGREE"
+    end
+
+    test "welcome and thank-you documents persist and reopen with formatting controls", ctx do
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+
+      for field <- ["welcome", "thank_you"] do
+        content = tiptap_doc("Message-#{field}")
+        assert has_element?(view, "#survey-#{field}-editor[phx-hook=TiptapEditor]")
+
+        assert has_element?(
+                 view,
+                 "#tiptap-toolbar-edit-survey-#{field}-#{ctx.survey.id} [data-action=bold]"
+               )
+
+        render_hook(view, "update_survey_message", %{
+          "id" => "survey-#{field}-#{ctx.survey.id}",
+          "content" => content
+        })
+      end
+
+      saved = Surveys.get_survey(ctx.survey.id)
+      assert saved.welcome == tiptap_doc("Message-welcome")
+      assert saved.thank_you == tiptap_doc("Message-thank_you")
+      {:ok, reopened, _} = builder(ctx.conn, ctx.survey)
+      assert has_element?(reopened, "#survey-welcome-editor[data-content*='Message-welcome']")
+      assert has_element?(reopened, "#survey-thank_you-editor[data-content*='Message-thank_you']")
+    end
+  end
+
   describe "access" do
     test "a user without surveys.update is turned away", %{conn: conn, user: user} do
       {:ok, survey} = Surveys.create_survey(user, %{"title" => "Feedback"})
@@ -339,6 +441,44 @@ defmodule AthenaWeb.StudioLive.SurveyBuilderTest do
       questions = Surveys.list_questions(hd(ctx.questions).survey_id)
 
       assert Enum.map(questions, & &1.page) == [0, 0, 0, 1]
+    end
+
+    test "questions move between stable page containers instead of carrying their divider", ctx do
+      [a, b, c] = ctx.questions
+      ctx.lv |> element("#add-page-break") |> render_click()
+      [_, _, _, last] = Surveys.list_questions(ctx.survey.id)
+      render_hook(ctx.lv, "reorder", %{"id" => b.id, "page" => "1", "new_index" => 0})
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{a.id}")
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{c.id}")
+      refute has_element?(ctx.lv, "#survey-page-0 #question-#{b.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{b.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{last.id}")
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.page) == [0, 0, 1, 1]
+      assert Surveys.get_question(b.id).page == 1
+      render_hook(ctx.lv, "reorder", %{"id" => b.id, "page" => "0", "new_index" => 1})
+
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.id) == [
+               a.id,
+               b.id,
+               c.id,
+               last.id
+             ]
+
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{b.id}")
+    end
+
+    test "an inline break splits a page in the middle and shifts later pages", ctx do
+      [a, b, c] = ctx.questions
+      ctx.lv |> element("#add-page-break") |> render_click()
+      [_, _, _, last] = Surveys.list_questions(ctx.survey.id)
+      ctx.lv |> element("#expand-#{a.id}") |> render_click()
+      ctx.lv |> element("#inline-page-break-#{a.id}") |> render_click()
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.page) == [0, 1, 1, 2]
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{a.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{b.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{c.id}")
+      assert has_element?(ctx.lv, "#survey-page-2 #question-#{last.id}")
+      assert length(Surveys.list_questions(ctx.survey.id)) == 4
     end
   end
 

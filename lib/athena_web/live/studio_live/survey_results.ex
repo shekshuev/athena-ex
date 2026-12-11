@@ -172,6 +172,16 @@ defmodule AthenaWeb.StudioLive.SurveyResults do
                     </a>
                   </li>
                   <li>
+                    <a href={export_path(@survey, @cohort_id, :coded)} id="export-coded">
+                      <div>
+                        <p class="font-bold">{gettext("CSV with analysis codes")}</p>
+                        <p class="text-xs text-base-content/60">
+                          {gettext("Stable question and answer codes")}
+                        </p>
+                      </div>
+                    </a>
+                  </li>
+                  <li>
                     <a href={export_path(@survey, @cohort_id, :long)} id="export-long">
                       <div>
                         <p class="font-bold">{gettext("For SPSS or R")}</p>
@@ -1154,8 +1164,15 @@ defmodule AthenaWeb.StudioLive.SurveyResults do
     query = if cohort_id, do: "?" <> URI.encode_query(%{"cohort_id" => cohort_id}), else: ""
 
     case shape do
-      :wide -> ~p"/studio/surveys/#{survey.id}/export.csv" <> query
-      :long -> ~p"/studio/surveys/#{survey.id}/export.long.csv" <> query
+      :wide ->
+        ~p"/studio/surveys/#{survey.id}/export.csv" <> query
+
+      :coded ->
+        ~p"/studio/surveys/#{survey.id}/export.csv" <>
+          if cohort_id, do: query <> "&coded=true", else: "?coded=true"
+
+      :long ->
+        ~p"/studio/surveys/#{survey.id}/export.long.csv" <> query
     end
   end
 

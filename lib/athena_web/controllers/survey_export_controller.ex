@@ -45,14 +45,14 @@ defmodule AthenaWeb.SurveyExportController do
          # `surveys.read` under `own_only` must be refused on someone else's
          # survey, not merely kept off the screen that links here.
          true <- Identity.can?(user, "surveys.read", survey) do
-      opts = cohort_opts(params)
+      opts = Keyword.put(cohort_opts(params), :coded, params["coded"] == "true")
       table = build(survey.id, shape, opts)
 
       conn
       |> put_resp_content_type("text/csv")
       |> put_resp_header(
         "content-disposition",
-        ~s(attachment; filename="#{filename(survey, shape)}")
+        ~s(attachment; filename="#{filename(survey, if(opts[:coded] and shape == :wide, do: :coded, else: shape))}")
       )
       |> send_resp(200, "﻿" <> to_csv(table, separator()))
     else
@@ -70,7 +70,12 @@ defmodule AthenaWeb.SurveyExportController do
   defp cohort_opts(_params), do: []
 
   defp filename(survey, shape) do
-    suffix = if shape == :long, do: "_long", else: ""
+    suffix =
+      case shape do
+        :long -> "_long"
+        :coded -> "_coded"
+        _ -> ""
+      end
 
     "survey_#{slug(survey.title)}#{suffix}.csv"
   end

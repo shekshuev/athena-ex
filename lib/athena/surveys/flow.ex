@@ -118,6 +118,98 @@ defmodule Athena.Surveys.Flow do
     questions |> Enum.map(& &1.page) |> Enum.uniq() |> Enum.sort()
   end
 
+  @doc "The questions displayed together, honoring the survey's pagination setting."
+  @spec screen_questions(t(), SurveyQuestion.t() | nil) :: [SurveyQuestion.t()]
+  def screen_questions(_flow, nil), do: []
+
+  def screen_questions(%{survey: %{settings: %{pagination: :by_page}}} = flow, current),
+    do: questions_on_page(flow, current.page)
+
+  def screen_questions(%{survey: %{settings: %{pagination: :all_at_once}}} = flow, _current),
+    do: flow.questions
+
+  def screen_questions(_flow, current), do: [current]
+
+  @doc "Advances a displayed screen, using the same rules in preview and respondent UI."
+  @spec next_screen(t(), SurveyQuestion.t() | nil, answers()) :: step()
+  def next_screen(_flow, nil, _answers), do: :end
+
+  def next_screen(%{survey: %{settings: %{pagination: :all_at_once}}}, _current, _answers),
+    do: :end
+
+  def next_screen(%{survey: %{settings: %{pagination: :by_page}}} = flow, current, answers) do
+    case next_page(flow, current.page, answers) do
+      :end -> :end
+      {:page, page} -> {:question, hd(questions_on_page(flow, page))}
+    end
+  end
+
+  def next_screen(flow, current, answers), do: next_question(flow, current, answers)
+
+  @doc "The questions on the current screen path, for progress without counting skipped pages."
+  @spec screen_path(t(), answers()) :: [SurveyQuestion.t()]
+  def screen_path(flow, answers),
+    do: walk_screens(flow, first_question(flow), answers, MapSet.new())
+
+  defp walk_screens(_flow, nil, _answers, _seen), do: []
+
+  defp walk_screens(flow, current, answers, seen) do
+    if MapSet.member?(seen, current.id) do
+      []
+    else
+      questions = screen_questions(flow, current)
+
+      case next_screen(flow, current, answers) do
+        :end ->
+          questions
+
+        {:question, next} ->
+          questions ++ walk_screens(flow, next, answers, MapSet.put(seen, current.id))
+      end
+    end
+  end
+
+  @doc "Validation errors for choice answers on a screen, including unanswered minimum selections."
+  def screen_errors(flow, current, answers) do
+    question_errors(screen_questions(flow, current), answers)
+  end
+
+  @doc "Validation errors along the respondent's current path, for final submission."
+  def path_errors(flow, answers), do: question_errors(screen_path(flow, answers), answers)
+
+  defp question_errors(questions, answers) do
+    Enum.reduce(questions, %{}, fn question, errors ->
+      case choice_errors(question, Map.get(answers, {question.id, ""})) do
+        [] -> errors
+        messages -> Map.put(errors, question.id, messages)
+      end
+    end)
+  end
+
+  defp choice_errors(%{type: type} = question, answer)
+       when type in [:single_choice, :multiple_choice] do
+    if is_nil(answer) and not question.required and (question.config["min_select"] || 0) == 0 do
+      []
+    else
+      value = if answer, do: answer.value, else: %{"choice_ids" => []}
+
+      SurveyAnswer.changeset(
+        %SurveyAnswer{},
+        %{
+          response_id: Ecto.UUID.generate(),
+          question_id: question.id,
+          value: value,
+          skipped: (answer && answer.skipped) || false
+        },
+        question
+      )
+      |> Map.fetch!(:errors)
+      |> Enum.map(&elem(&1, 1))
+    end
+  end
+
+  defp choice_errors(_question, _answer), do: []
+
   @doc """
   The step after `current` given `answers`: the next question, or `:end` when
   the survey is over.
@@ -144,6 +236,9 @@ defmodule Athena.Surveys.Flow do
   then rule order, and the first match wins - a page is answered as a whole,
   so a rule on its second question is as entitled to redirect as one on its
   first.
+
+  A jump within the already-displayed page advances to the next page rather
+  than displaying the same page again.
   """
   @spec next_page(t(), integer(), answers()) :: {:page, integer()} | :end
   def next_page(%__MODULE__{} = flow, page, answers) do
@@ -157,6 +252,7 @@ defmodule Athena.Surveys.Flow do
     end)
     |> case do
       nil -> next_sequential_page(flow, page)
+      {:page, ^page} -> next_sequential_page(flow, page)
       step -> step
     end
   end

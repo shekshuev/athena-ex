@@ -8,7 +8,15 @@ defmodule Athena.Surveys.QuestionsTest do
   import Athena.Factory
 
   alias Athena.Surveys
-  alias Athena.Surveys.{SurveyBranch, SurveyQuestion}
+
+  alias Athena.Surveys.{
+    BranchClause,
+    BranchCondition,
+    Flow,
+    SurveyAnswer,
+    SurveyBranch,
+    SurveyQuestion
+  }
 
   defp positions(survey_id) do
     survey_id |> Surveys.list_questions() |> Enum.map(& &1.position)
@@ -359,6 +367,132 @@ defmodule Athena.Surveys.QuestionsTest do
 
       assert positions(ctx.survey.id) == [0, 1, 2]
       assert ids(ctx.survey.id) == [ctx.b.id, ctx.a.id, ctx.c.id]
+    end
+  end
+
+  describe "page-aware layout" do
+    setup do
+      survey = insert(:survey)
+
+      questions =
+        for page <- [0, 0, 0, 1, 1, 2] do
+          {:ok, question} = Surveys.add_question(survey, :scale, %{"page" => page})
+          question
+        end
+
+      %{survey: survey, questions: questions}
+    end
+
+    test "dragging changes only the moved question's page and keeps every page contiguous", ctx do
+      [a, b, c, d, e, f] = ctx.questions
+      {:ok, moved} = Surveys.move_question_to_page(b, 1, 1)
+      assert Enum.map(moved, & &1.id) == [a.id, c.id, d.id, b.id, e.id, f.id]
+      assert Enum.map(moved, & &1.page) == [0, 0, 1, 1, 1, 2]
+      assert Enum.map(moved, & &1.position) == Enum.to_list(0..5)
+      assert Surveys.get_question(b.id).page == 1
+      {:ok, restored} = Surveys.move_question_to_page(b, 0, 1)
+      assert Enum.map(restored, & &1.id) == Enum.map(ctx.questions, & &1.id)
+      assert Enum.map(restored, & &1.code) == Enum.map(ctx.questions, & &1.code)
+      assert Enum.map(restored, & &1.config) == Enum.map(ctx.questions, & &1.config)
+    end
+
+    test "gutter arrows also update page membership at a boundary", ctx do
+      [a, b, c, d, e, f] = ctx.questions
+      {:ok, moved} = Surveys.move_question(d, :up)
+      assert Enum.map(moved, & &1.id) == [a.id, b.id, d.id, c.id, e.id, f.id]
+      assert Enum.map(moved, & &1.page) == [0, 0, 0, 0, 1, 2]
+    end
+
+    test "legacy reorders cannot interleave pages and can repair an existing interleaving", ctx do
+      [a, b, c, d, e, f] = ctx.questions
+
+      for {question, position} <- Enum.with_index([a, d, b, e, c, f]) do
+        question |> Ecto.Changeset.change(position: position) |> Repo.update!()
+      end
+
+      {:ok, repaired} =
+        Surveys.reorder_questions(ctx.survey.id, [a.id, d.id, b.id, e.id, c.id, f.id])
+
+      assert Enum.map(repaired, & &1.id) == Enum.map(ctx.questions, & &1.id)
+      assert Enum.map(repaired, & &1.page) == [0, 0, 0, 1, 1, 2]
+    end
+
+    test "splitting the middle of a page shifts later page targets but retains their questions",
+         ctx do
+      [a, b, c, _d, _e, f] = ctx.questions
+
+      rule =
+        insert(:survey_branch,
+          survey: ctx.survey,
+          question: a,
+          action: :goto_page,
+          target_page: 2,
+          condition: %BranchCondition{
+            clauses: [%BranchClause{question_id: a.id, op: :answered, value: %{}}]
+          }
+        )
+
+      {:ok, first} = Surveys.add_page_break(ctx.survey, b.id)
+      assert first.id == c.id
+      questions = Surveys.list_questions(ctx.survey.id)
+      assert Enum.map(questions, & &1.id) == Enum.map(ctx.questions, & &1.id)
+      assert Enum.map(questions, & &1.page) == [0, 0, 1, 2, 2, 3]
+      assert Surveys.get_branch(rule.id).target_page == 3
+      assert List.last(questions).id == f.id
+      flow = Surveys.load_flow(ctx.survey)
+      assert Flow.next_page(flow, 0, %{}) == {:page, 1}
+
+      assert Flow.next_page(flow, 0, %{{a.id, ""} => %SurveyAnswer{value_numeric: 1.0}}) ==
+               {:page, 3}
+
+      assert Enum.map(Flow.questions_on_page(flow, 3), & &1.id) == [f.id]
+    end
+
+    test "a break at an existing boundary inserts a new page instead of merging with the next",
+         ctx do
+      [_a, _b, c, d, _e, _f] = ctx.questions
+      {:ok, inserted} = Surveys.add_page_break(ctx.survey, c.id)
+      assert inserted.type == :open_text
+      assert inserted.page == 1
+      assert Surveys.get_question(d.id).page == 2
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.page) == [0, 0, 0, 1, 2, 2, 3]
+    end
+
+    test "invalid destination or anchor leaves the layout unchanged", ctx do
+      [first | _] = ctx.questions
+      foreign = insert(:survey_question)
+      assert {:error, :page_not_found} = Surveys.move_question_to_page(first, 99, 0)
+      assert {:error, :question_not_found} = Surveys.add_page_break(ctx.survey, foreign.id)
+
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), &{&1.id, &1.page}) ==
+               Enum.map(ctx.questions, &{&1.id, &1.page})
+    end
+
+    test "a page targeted by a rule cannot lose its last question", ctx do
+      [a, _b, _c, _d, _e, f] = ctx.questions
+
+      rule =
+        insert(:survey_branch,
+          survey: ctx.survey,
+          question: a,
+          action: :goto_page,
+          target_page: 2
+        )
+
+      assert {:error, :page_in_use} = Surveys.move_question_to_page(f, 0, 0)
+      assert Surveys.get_question(f.id).page == 2
+      assert Surveys.get_branch(rule.id).target_page == 2
+    end
+
+    test "context-level layout writes are refused once a respondent has started", ctx do
+      insert(:survey_response, survey: ctx.survey)
+      [first | _] = ctx.questions
+      assert {:error, :locked} = Surveys.move_question_to_page(first, 1, 0)
+      assert {:error, :locked} = Surveys.add_page_break(ctx.survey, first.id)
+      assert {:error, :locked} = Surveys.reorder_questions(ctx.survey.id, [])
+
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.id) ==
+               Enum.map(ctx.questions, & &1.id)
     end
   end
 end

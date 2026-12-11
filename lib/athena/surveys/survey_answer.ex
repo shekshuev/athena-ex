@@ -50,7 +50,7 @@ defmodule Athena.Surveys.SurveyAnswer do
   use Ecto.Schema
   import Ecto.Changeset
 
-  alias Athena.Surveys.{QuestionTypes, SurveyQuestion, SurveyResponse}
+  alias Athena.Surveys.{AnswerParams, QuestionTypes, SurveyQuestion, SurveyResponse}
 
   @type t :: %__MODULE__{}
 
@@ -80,7 +80,13 @@ defmodule Athena.Surveys.SurveyAnswer do
   whose projections were derived under the wrong type would be silently
   mis-aggregated rather than rejected.
   """
-  @spec changeset(t(), map(), QuestionTypes.t()) :: Ecto.Changeset.t()
+  @spec changeset(t(), map(), QuestionTypes.t() | SurveyQuestion.t()) :: Ecto.Changeset.t()
+  def changeset(answer, attrs, %SurveyQuestion{} = question) do
+    attrs = Map.new(attrs, fn {key, value} -> {to_string(key), value} end)
+    attrs = Map.update(attrs, "value", %{}, &AnswerParams.cast(question.type, &1))
+    answer |> changeset(attrs, question.type) |> validate_question(question)
+  end
+
   def changeset(answer, attrs, question_type) do
     answer
     |> cast(attrs, @castable)
@@ -93,6 +99,63 @@ defmodule Athena.Surveys.SurveyAnswer do
       name: :survey_answers__response_id__question_id__row_key__uk
     )
   end
+
+  defp validate_question(%{valid?: false} = changeset, _question), do: changeset
+
+  defp validate_question(changeset, %{type: type} = question)
+       when type in [:single_choice, :multiple_choice] do
+    if get_field(changeset, :skipped) do
+      if question.required,
+        do: add_error(changeset, :value, "This question requires an answer."),
+        else: changeset
+    else
+      ids = get_field(changeset, :value_choice_ids) || []
+      allowed = Enum.map(question.config["options"] || [], & &1["id"])
+
+      allowed =
+        if question.config["other_allowed"],
+          do: allowed ++ [QuestionTypes.other_choice_id()],
+          else: allowed
+
+      changeset
+      |> validate_choice_ids(ids, allowed)
+      |> validate_other_text(ids)
+      |> validate_selection_count(question, ids)
+    end
+  end
+
+  defp validate_question(changeset, _question), do: changeset
+
+  defp validate_choice_ids(changeset, ids, allowed) do
+    if Enum.all?(ids, &(&1 in allowed)),
+      do: changeset,
+      else: add_error(changeset, :value, "Choose an available answer.")
+  end
+
+  defp validate_other_text(changeset, ids) do
+    if QuestionTypes.other_choice_id() in ids and
+         String.trim(get_field(changeset, :value_text) || "") == "" do
+      add_error(changeset, :value, "Please specify your other answer.")
+    else
+      changeset
+    end
+  end
+
+  defp validate_selection_count(changeset, %{type: :multiple_choice} = question, ids) do
+    minimum = question.config["min_select"] || if(question.required, do: 1, else: 0)
+    maximum = question.config["max_select"]
+
+    changeset =
+      if length(ids) < minimum,
+        do: add_error(changeset, :value, "Choose at least %{count} answers.", count: minimum),
+        else: changeset
+
+    if is_integer(maximum) and length(ids) > maximum,
+      do: add_error(changeset, :value, "Choose at most %{count} answers.", count: maximum),
+      else: changeset
+  end
+
+  defp validate_selection_count(changeset, _question, _ids), do: changeset
 
   defp derive_projections(changeset, question_type) do
     value = get_field(changeset, :value) || %{}

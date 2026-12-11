@@ -15,6 +15,7 @@ defmodule Athena.Surveys.QuestionTypes.MultipleChoice do
   @primary_key false
   embedded_schema do
     embeds_many :options, Option
+    field :other_code, :string
     field :other_allowed, :boolean, default: false
     field :randomize, :boolean, default: false
     field :min_select, :integer
@@ -32,7 +33,7 @@ defmodule Athena.Surveys.QuestionTypes.MultipleChoice do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(schema, attrs) do
     schema
-    |> cast(attrs, [:other_allowed, :randomize, :min_select, :max_select])
+    |> cast(attrs, [:other_code, :other_allowed, :randomize, :min_select, :max_select])
     |> cast_embed(:options, with: &Option.changeset/2)
     |> QuestionTypes.validate_min_options(2)
     |> validate_number(:min_select, greater_than: 0)

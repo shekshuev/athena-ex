@@ -33,8 +33,91 @@ defmodule AthenaWeb.SurveyComponents do
 
   alias Athena.Surveys.BranchClause
   alias Athena.Surveys.QuestionTypes
+  alias Athena.Surveys.Flow
 
   # -- respondent-facing ----------------------------------------------------
+
+  attr :id, :string, required: true
+  attr :flow, :map, required: true
+  attr :current, :map, required: true
+  attr :answers, :map, default: %{}
+  attr :mode, :atom, default: :play
+  attr :event, :string, default: "survey_answer"
+  attr :errors, :map, default: %{}
+
+  def survey_screen(assigns) do
+    pages = Flow.pages(assigns.flow)
+
+    groups =
+      assigns.flow
+      |> Flow.screen_questions(assigns.current)
+      |> Enum.chunk_by(& &1.page)
+      |> Enum.map(fn questions ->
+        page = hd(questions).page
+        %{page: page, number: Enum.find_index(pages, &(&1 == page)) + 1, questions: questions}
+      end)
+
+    current_page = Flow.questions_on_page(assigns.flow, assigns.current.page)
+
+    assigns =
+      assign(assigns,
+        groups: groups,
+        page_count: length(pages),
+        question_count: length(current_page),
+        question_number: Enum.find_index(current_page, &(&1.id == assigns.current.id)) + 1
+      )
+
+    ~H"""
+    <div id={@id} class="space-y-6" data-pagination={@flow.survey.settings.pagination}>
+      <section :for={group <- @groups} class="space-y-4">
+        <header
+          id={"#{@id}-page-#{group.page}"}
+          data-page={group.page}
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-base-300 pb-3 text-sm"
+        >
+          <span class="font-bold text-base-content">
+            {gettext("Page %{current} of %{total}", current: group.number, total: @page_count)}
+          </span>
+          <span :if={@flow.survey.settings.pagination == :one_per_page} class="text-base-content/60">
+            {gettext("Question %{number} of %{total}",
+              number: @question_number,
+              total: @question_count
+            )}
+          </span>
+        </header>
+        <.question
+          :for={question <- group.questions}
+          question={question}
+          mode={@mode}
+          answers={@answers}
+          event={@event}
+          number={question.position + 1}
+          errors={Enum.map(Map.get(@errors, question.id, []), &translate_error/1)}
+        />
+      </section>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :content, :map, default: nil
+  attr :fallback, :string, required: true
+
+  def survey_message(assigns) do
+    ~H"""
+    <div
+      :if={prompt_text(@content) != ""}
+      id={@id}
+      phx-hook="TiptapEditor"
+      phx-update="ignore"
+      data-readonly="true"
+      data-content={Jason.encode!(@content)}
+      class="prose prose-sm max-w-none"
+    >
+    </div>
+    <p :if={prompt_text(@content) == ""} id={@id} class="text-sm text-base-content/70">{@fallback}</p>
+    """
+  end
 
   @doc """
   Renders a question for a respondent.
@@ -88,7 +171,14 @@ defmodule AthenaWeb.SurveyComponents do
         target={@target}
       />
 
-      <p :for={error <- @errors} class="mt-3 text-sm text-error">{error}</p>
+      <div
+        :if={@errors != []}
+        id={"survey-errors-#{@question.id}"}
+        role="alert"
+        class="mt-3 space-y-1 text-sm text-error"
+      >
+        <p :for={error <- @errors}>{error}</p>
+      </div>
     </section>
     """
   end
@@ -139,6 +229,9 @@ defmodule AthenaWeb.SurveyComponents do
       phx-change={@event}
       phx-submit={@event}
       phx-target={@target}
+      phx-hook={
+        if @question.type in [:single_choice, :multiple_choice], do: "SurveyChoice", else: nil
+      }
       class={@class}
     >
       <input type="hidden" name="question_id" value={@question.id} />
@@ -597,7 +690,32 @@ defmodule AthenaWeb.SurveyComponents do
   def question_editor(assigns) do
     ~H"""
     <div class="space-y-4">
+      <form
+        id={"question-code-#{@question.id}"}
+        phx-change="update_question_code"
+        phx-target={@target}
+      >
+        <input type="hidden" name="question_id" value={@question.id} />
+        <.input
+          type="text"
+          name="code"
+          value={@question.code}
+          label={gettext("Question code")}
+          phx-debounce="500"
+        />
+      </form>
       {render_config(assign(assigns, :config, @question.config))}
+
+      <form :if={@question.config["other_allowed"]} phx-change="update_config" phx-target={@target}>
+        <input type="hidden" name="question_id" value={@question.id} />
+        <.input
+          type="text"
+          name="config[other_code]"
+          value={@question.config["other_code"]}
+          label={gettext("Other answer code")}
+          phx-debounce="500"
+        />
+      </form>
 
       <div class="flex flex-wrap items-center gap-4 border-t border-base-200 pt-4">
         <label class="flex cursor-pointer items-center gap-2 text-sm">
@@ -703,6 +821,20 @@ defmodule AthenaWeb.SurveyComponents do
     ~H"""
     <form phx-change="update_config" phx-target={@target} class="flex flex-wrap gap-3">
       <input type="hidden" name="question_id" value={@question.id} />
+      <.input
+        type="text"
+        name="config[yes_code]"
+        value={@config["yes_code"]}
+        label={gettext("Positive answer code")}
+        phx-debounce="500"
+      />
+      <.input
+        type="text"
+        name="config[no_code]"
+        value={@config["no_code"]}
+        label={gettext("Negative answer code")}
+        phx-debounce="500"
+      />
       <.input
         type="text"
         name="config[yes_label]"
@@ -964,7 +1096,25 @@ defmodule AthenaWeb.SurveyComponents do
 
     ~H"""
     <div class="space-y-2">
-      <div :for={entry <- @entries} class="flex items-center gap-2">
+      <div :for={entry <- @entries} class="flex items-end gap-3">
+        <form
+          id={"entry-code-#{@question.id}-#{entry["id"]}"}
+          phx-change="update_list_item"
+          phx-target={@target}
+          class="w-24 shrink-0"
+        >
+          <input type="hidden" name="question_id" value={@question.id} />
+          <input type="hidden" name="list_key" value={@list_key} />
+          <input type="hidden" name="item_id" value={entry["id"]} />
+          <input type="hidden" name="field" value="code" />
+          <.input
+            type="text"
+            name="text"
+            value={entry["code"]}
+            label={gettext("Code")}
+            phx-debounce="500"
+          />
+        </form>
         <form
           :for={{field, placeholder} <- @fields}
           phx-change="update_list_item"
@@ -975,13 +1125,12 @@ defmodule AthenaWeb.SurveyComponents do
           <input type="hidden" name="list_key" value={@list_key} />
           <input type="hidden" name="item_id" value={entry["id"]} />
           <input type="hidden" name="field" value={field} />
-          <input
+          <.input
             type="text"
             name="text"
             value={entry[field]}
-            placeholder={placeholder}
+            label={placeholder}
             phx-debounce="500"
-            class="input input-ghost w-full border-b border-base-300 px-0 text-sm focus:border-primary"
           />
         </form>
         <button
@@ -1197,6 +1346,7 @@ defmodule AthenaWeb.SurveyComponents do
       </button>
 
       <form
+        id={"rule-action-#{@rule.id}"}
         phx-change="update_rule"
         phx-target={@target}
         class="mt-3 flex flex-wrap items-end gap-2 border-t border-base-300/60 pt-3"
@@ -1207,14 +1357,13 @@ defmodule AthenaWeb.SurveyComponents do
           type="select"
           name="action"
           value={to_string(@rule.action)}
-          options={action_options()}
+          options={action_options(@questions, @question)}
         />
         <.input
           :if={@rule.action == :goto_question}
           type="select"
           name="target_question_id"
           value={@rule.target_question_id}
-          prompt={gettext("Choose a question")}
           options={forward_question_options(@questions, @question)}
         />
         <.input
@@ -1222,7 +1371,6 @@ defmodule AthenaWeb.SurveyComponents do
           type="select"
           name="target_page"
           value={@rule.target_page}
-          prompt={gettext("Choose a page")}
           options={forward_page_options(@questions, @question)}
         />
       </form>
@@ -1435,13 +1583,16 @@ defmodule AthenaWeb.SurveyComponents do
   defp logic_word(:and), do: gettext("and")
   defp logic_word(:or), do: gettext("or")
 
-  defp action_options do
+  defp action_options(questions, question) do
     [
       {gettext("go to question"), "goto_question"},
       {gettext("go to page"), "goto_page"},
       {gettext("skip the next question"), "skip_question"},
       {gettext("end the survey"), "end_survey"}
     ]
+    |> Enum.reject(fn {_label, action} ->
+      action == "goto_page" and forward_page_options(questions, question) == []
+    end)
   end
 
   defp operator_options(measurement) do
@@ -1480,11 +1631,20 @@ defmodule AthenaWeb.SurveyComponents do
 
   defp forward_page_options(questions, question) do
     questions
-    |> Enum.filter(&(&1.position > question.position))
+    |> Enum.filter(&(&1.position > question.position and &1.page > question.page))
     |> Enum.map(& &1.page)
     |> Enum.uniq()
     |> Enum.sort()
-    |> Enum.map(&{gettext("Page %{number}", number: &1 + 1), &1})
+    |> Enum.map(&{gettext("Page %{number}", number: page_number(questions, &1)), &1})
+  end
+
+  defp page_number(questions, page) do
+    pages = questions |> Enum.map(& &1.page) |> Enum.uniq() |> Enum.sort()
+
+    case Enum.find_index(pages, &(&1 == page)) do
+      nil -> page + 1
+      index -> index + 1
+    end
   end
 
   defp clause_choices(%{type: :dichotomous} = tested) do
@@ -1562,7 +1722,7 @@ defmodule AthenaWeb.SurveyComponents do
         gettext("skip the next question")
 
       :goto_page ->
-        gettext("go to page %{number}", number: rule.target_page + 1)
+        gettext("go to page %{number}", number: page_number(questions, rule.target_page))
 
       :goto_question ->
         case Enum.find(questions, &(&1.id == rule.target_question_id)) do
