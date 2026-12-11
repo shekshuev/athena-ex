@@ -503,6 +503,46 @@ defmodule Athena.Surveys.FlowTest do
   # -- pages ---------------------------------------------------------------
 
   describe "page stepping" do
+    test "screen navigation respects pagination and evaluates rules on the whole page" do
+      a = question(0, page: 0)
+      b = question(1, page: 0)
+      c = question(2, page: 1)
+      d = question(3, page: 2)
+
+      rule =
+        branch(b,
+          action: :goto_page,
+          target_page: 2,
+          clauses: [clause(a, :gte, %{"number" => 4})]
+        )
+
+      pages = flow([a, b, c, d], [rule], %{pagination: :by_page})
+      assert Flow.screen_questions(pages, a) == [a, b]
+      assert Flow.next_screen(pages, a, answers([{a, 5}])) == {:question, d}
+      assert Flow.next_screen(pages, a, answers([{a, 1}])) == {:question, c}
+      assert Flow.screen_path(pages, answers([{a, 5}])) == [a, b, d]
+      assert Flow.screen_path(pages, answers([{a, 1}])) == [a, b, c, d]
+      assert Flow.next_screen(pages, d, %{}) == :end
+
+      individual = flow([a, b, c, d])
+      assert Flow.screen_questions(individual, a) == [a]
+      assert Flow.next_screen(individual, a, %{}) == {:question, b}
+
+      together = flow([a, b, c, d], [], %{pagination: :all_at_once})
+      assert Flow.screen_questions(together, a) == [a, b, c, d]
+      assert Flow.next_screen(together, a, %{}) == :end
+    end
+
+    test "a same-page question jump does not repeat the current page" do
+      a = question(0, page: 0)
+      b = question(1, page: 0)
+      c = question(2, page: 3)
+      rule = branch(a, action: :goto_question, target: b)
+      pages = flow([a, b, c], [rule], %{pagination: :by_page})
+      assert Flow.next_screen(pages, a, answers([{a, 1}])) == {:question, c}
+      assert Flow.next_page(pages, 0, answers([{a, 1}])) == {:page, 3}
+    end
+
     setup do
       q0 = question(0, page: 0)
       q1 = question(1, page: 0)

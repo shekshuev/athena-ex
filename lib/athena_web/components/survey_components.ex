@@ -33,8 +33,69 @@ defmodule AthenaWeb.SurveyComponents do
 
   alias Athena.Surveys.BranchClause
   alias Athena.Surveys.QuestionTypes
+  alias Athena.Surveys.Flow
 
   # -- respondent-facing ----------------------------------------------------
+
+  attr :id, :string, required: true
+  attr :flow, :map, required: true
+  attr :current, :map, required: true
+  attr :answers, :map, default: %{}
+  attr :mode, :atom, default: :play
+  attr :event, :string, default: "survey_answer"
+
+  def survey_screen(assigns) do
+    pages = Flow.pages(assigns.flow)
+
+    groups =
+      assigns.flow
+      |> Flow.screen_questions(assigns.current)
+      |> Enum.chunk_by(& &1.page)
+      |> Enum.map(fn questions ->
+        page = hd(questions).page
+        %{page: page, number: Enum.find_index(pages, &(&1 == page)) + 1, questions: questions}
+      end)
+
+    current_page = Flow.questions_on_page(assigns.flow, assigns.current.page)
+
+    assigns =
+      assign(assigns,
+        groups: groups,
+        page_count: length(pages),
+        question_count: length(current_page),
+        question_number: Enum.find_index(current_page, &(&1.id == assigns.current.id)) + 1
+      )
+
+    ~H"""
+    <div id={@id} class="space-y-6" data-pagination={@flow.survey.settings.pagination}>
+      <section :for={group <- @groups} class="space-y-4">
+        <header
+          id={"#{@id}-page-#{group.page}"}
+          data-page={group.page}
+          class="flex flex-wrap items-center justify-between gap-2 border-b border-base-300 pb-3 text-sm"
+        >
+          <span class="font-bold text-base-content">
+            {gettext("Page %{current} of %{total}", current: group.number, total: @page_count)}
+          </span>
+          <span :if={@flow.survey.settings.pagination == :one_per_page} class="text-base-content/60">
+            {gettext("Question %{number} of %{total}",
+              number: @question_number,
+              total: @question_count
+            )}
+          </span>
+        </header>
+        <.question
+          :for={question <- group.questions}
+          question={question}
+          mode={@mode}
+          answers={@answers}
+          event={@event}
+          number={question.position + 1}
+        />
+      </section>
+    </div>
+    """
+  end
 
   attr :id, :string, required: true
   attr :content, :map, default: nil

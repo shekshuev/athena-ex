@@ -11941,3 +11941,33 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Stable question and answer codes"
 msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1600
+#, elixir-autogen, elixir-format
+msgid "All questions at once"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1598
+#, elixir-autogen, elixir-format
+msgid "By survey pages"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1598
+#, elixir-autogen, elixir-format
+msgid "One question at a time"
+msgstr ""
+
+#: lib/athena_web/components/survey_components.ex:66
+#, elixir-autogen, elixir-format
+msgid "Question %{number} of %{total}"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:200
+#, elixir-autogen, elixir-format
+msgid "Question display"
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1681
+#, elixir-autogen, elixir-format
+msgid "Switch to a paginated display before adding branching rules."
+msgstr ""

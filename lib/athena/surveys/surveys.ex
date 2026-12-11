@@ -11,7 +11,7 @@ defmodule Athena.Surveys.Surveys do
   alias Athena.Identity.Acl
   alias Athena.Repo
   alias Athena.Audit
-  alias Athena.Surveys.{Survey, SurveyBranch, SurveyQuestion, SurveyResponse}
+  alias Athena.Surveys.{Branches, Survey, SurveyBranch, SurveyQuestion, SurveyResponse}
 
   @doc """
   Flop-paginated list of the surveys `user` may read, scoped through
@@ -62,7 +62,20 @@ defmodule Athena.Surveys.Surveys do
   def update_survey(%Survey{} = survey, attrs) do
     survey
     |> Survey.changeset(Map.delete(normalize(attrs), "owner_id"))
+    |> validate_pagination()
     |> Repo.update()
+  end
+
+  defp validate_pagination(changeset) do
+    case Ecto.Changeset.get_change(changeset, :settings) do
+      %{changes: %{pagination: :all_at_once}} ->
+        if Branches.any_branches?(changeset.data.id),
+          do: Ecto.Changeset.add_error(changeset, :settings, "branching requires pagination"),
+          else: changeset
+
+      _ ->
+        changeset
+    end
   end
 
   @doc "Changeset for the survey settings form."

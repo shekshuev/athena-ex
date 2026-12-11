@@ -28,7 +28,7 @@ defmodule AthenaWeb.LearnLive.Player do
   alias Athena.Surveys.Flow
   alias AthenaWeb.LearnLive.EngagementSignals
 
-  import AthenaWeb.SurveyComponents, only: [question: 1, survey_message: 1]
+  import AthenaWeb.SurveyComponents, only: [question: 1, survey_message: 1, survey_screen: 1]
   import AthenaWeb.BlockComponents
 
   @doc """
@@ -328,7 +328,7 @@ defmodule AthenaWeb.LearnLive.Player do
       </p>
       <div class="flex flex-wrap gap-2">
         <.button
-          :if={@state.history != []}
+          :if={@state.survey.settings.allow_back && @state.history != []}
           variant="ghost"
           size="sm"
           phx-click="survey_back"
@@ -375,8 +375,10 @@ defmodule AthenaWeb.LearnLive.Player do
         </span>
       </div>
 
-      <.question
-        question={@state.current}
+      <.survey_screen
+        id={"survey-screen-#{@block.id}"}
+        flow={@state.flow}
+        current={@state.current}
         mode={:play}
         answers={@state.answers}
         event="survey_answer"
@@ -403,7 +405,7 @@ defmodule AthenaWeb.LearnLive.Player do
           {gettext("Next")}
         </.button>
         <button
-          :if={!@state.current.required}
+          :if={!@state.current.required && @state.survey.settings.pagination == :one_per_page}
           type="button"
           phx-click="survey_skip"
           phx-value-block_id={@block.id}
@@ -478,15 +480,18 @@ defmodule AthenaWeb.LearnLive.Player do
   # Answers given on this path, counted per question rather than per stored
   # row so a matrix counts once however many rows it has.
   defp survey_answered_count(state) do
+    path = state.flow |> Flow.screen_path(state.answers) |> MapSet.new(& &1.id)
+
     state.answers
     |> Map.keys()
     |> Enum.map(fn {question_id, _row} -> question_id end)
+    |> Enum.filter(&MapSet.member?(path, &1))
     |> Enum.uniq()
     |> length()
   end
 
   defp survey_path_length(state) do
-    max(length(Surveys.visible_questions(state.flow, state.answers)), 1)
+    max(length(Flow.screen_path(state.flow, state.answers)), 1)
   end
 
   # -- survey helpers -------------------------------------------------------
@@ -553,11 +558,17 @@ defmodule AthenaWeb.LearnLive.Player do
   # `ensure_response/2` first, and advancing without one would mean losing the
   # resume point silently.
   @doc false
+  defp advance_survey(socket, _block_id, %{current: nil}), do: {:noreply, socket}
+
   defp advance_survey(socket, block_id, %{response: %{}} = state) do
-    case Surveys.next_question(state.flow, state.current, state.answers) do
+    case Flow.next_screen(state.flow, state.current, state.answers) do
       :end ->
         {:noreply,
-         put_survey_state(socket, block_id, %{state | current: nil, history: state.history})}
+         put_survey_state(socket, block_id, %{
+           state
+           | current: nil,
+             history: [state.current.id | state.history]
+         })}
 
       {:question, next} ->
         Surveys.advance_response(state.response, next.id)
@@ -1218,6 +1229,7 @@ defmodule AthenaWeb.LearnLive.Player do
 
   def handle_event("survey_skip", %{"block_id" => block_id}, socket) do
     with {:ok, state} <- fetch_survey(socket, block_id),
+         :one_per_page <- state.survey.settings.pagination,
          %{} = question <- state.current,
          {:ok, state} <- ensure_response(state, socket),
          {:ok, answer} <- Surveys.skip_answer(state.response, question) do

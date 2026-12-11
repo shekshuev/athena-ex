@@ -78,6 +78,140 @@ defmodule AthenaWeb.LearnLive.PlayerSurveyTest do
   end
 
   describe "conditional page jumps" do
+    test "by-page player groups questions, branches from the second question, resumes and goes back",
+         ctx do
+      enroll_individually(ctx.student, ctx.course)
+      owner = insert(:account)
+
+      {:ok, survey} =
+        Surveys.create_survey(owner, %{
+          "title" => "Grouped pages",
+          "settings" => %{"pagination" => "by_page"}
+        })
+
+      questions =
+        for {type, page} <- [{:scale, 0}, {:open_text, 0}, {:open_text, 1}, {:open_text, 2}] do
+          {:ok, question} = Surveys.add_question(survey, type, %{"page" => page})
+          question
+        end
+
+      [gate, second, middle, last] = questions
+
+      {:ok, _rule} =
+        Surveys.add_branch(survey, second, %{
+          "action" => "goto_page",
+          "target_page" => 2,
+          "condition" => %{
+            "logic" => "and",
+            "clauses" => [
+              %{
+                "id" => Ecto.UUID.generate(),
+                "question_id" => gate.id,
+                "op" => "gte",
+                "value" => %{"number" => 4}
+              }
+            ]
+          }
+        })
+
+      {:ok, survey} = Surveys.publish_survey(survey)
+      block = survey_block(ctx.section, survey)
+      {:ok, view, _} = play(ctx.conn, ctx.course, ctx.section)
+      assert has_element?(view, "#survey-screen-#{block.id}-page-0", "Page 1 of 3")
+
+      for question <- [gate, second],
+          do: assert(has_element?(view, "#survey-question-#{question.id}"))
+
+      refute has_element?(view, "#survey-question-#{middle.id}")
+      refute has_element?(view, "#survey-skip-#{block.id}")
+
+      render_change(view, "survey_answer", %{
+        "question_id" => gate.id,
+        "value" => %{"number" => "5"}
+      })
+
+      render_change(view, "survey_answer", %{
+        "question_id" => second.id,
+        "value" => %{"text" => "On this page"}
+      })
+
+      view |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-screen-#{block.id}-page-2", "Page 3 of 3")
+      assert [response] = Surveys.list_responses(survey.id)
+      assert response.current_question_id == last.id
+      # A debounced edit can arrive just after Next; navigation must not drop it.
+      render_change(view, "survey_answer", %{
+        "question_id" => second.id,
+        "value" => %{"text" => "Saved after leaving"}
+      })
+
+      assert Enum.find(Surveys.list_answers(response.id), &(&1.question_id == second.id)).value_text ==
+               "Saved after leaving"
+
+      {:ok, resumed, _} = play(ctx.conn, ctx.course, ctx.section)
+      assert has_element?(resumed, "#survey-screen-#{block.id}-page-2")
+
+      view |> element("#survey-back-#{block.id}") |> render_click()
+
+      for question <- [gate, second],
+          do: assert(has_element?(view, "#survey-question-#{question.id}"))
+
+      render_change(view, "survey_answer", %{
+        "question_id" => gate.id,
+        "value" => %{"number" => "1"}
+      })
+
+      view |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-screen-#{block.id}-page-1")
+      assert has_element?(view, "#survey-question-#{middle.id}")
+      view |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-question-#{last.id}")
+      view |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-submit-#{block.id}")
+      view |> element("#survey-back-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-question-#{last.id}")
+    end
+
+    test "all-at-once player shows page separators and accepts answers from every page", ctx do
+      enroll_individually(ctx.student, ctx.course)
+      owner = insert(:account)
+
+      {:ok, survey} =
+        Surveys.create_survey(owner, %{
+          "title" => "All pages",
+          "settings" => %{"pagination" => "all_at_once"}
+        })
+
+      questions =
+        for page <- 0..2 do
+          {:ok, question} = Surveys.add_question(survey, :open_text, %{"page" => page})
+          question
+        end
+
+      {:ok, survey} = Surveys.publish_survey(survey)
+      block = survey_block(ctx.section, survey)
+      {:ok, view, _} = play(ctx.conn, ctx.course, ctx.section)
+      for page <- 0..2, do: assert(has_element?(view, "#survey-screen-#{block.id}-page-#{page}"))
+
+      for question <- questions do
+        assert has_element?(view, "#survey-question-#{question.id}")
+
+        render_change(view, "survey_answer", %{
+          "question_id" => question.id,
+          "value" => %{"text" => "Page #{question.page}"}
+        })
+      end
+
+      assert Repo.aggregate(SurveyAnswer, :count) == 3
+      view |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-submit-#{block.id}")
+      view |> element("#survey-back-#{block.id}") |> render_click()
+      for question <- questions, do: assert(has_element?(view, "#survey-question-#{question.id}"))
+      view |> element("#survey-next-#{block.id}") |> render_click()
+      view |> element("#survey-submit-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-thank-you-#{block.id}")
+    end
+
     test "jumps to the target page, resumes there, and reevaluates after going back", ctx do
       enroll_individually(ctx.student, ctx.course)
       owner = insert(:account)

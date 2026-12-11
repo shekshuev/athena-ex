@@ -300,6 +300,71 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       }
     end
 
+    test "by-page preview shows the entire page, branches from its second question and goes back",
+         ctx do
+      ctx.lv
+      |> element("#survey-display-form")
+      |> render_change(%{"display" => %{"pagination" => "by_page"}})
+
+      assert Surveys.get_survey(ctx.survey.id).settings.pagination == :by_page
+      ctx.lv |> element("#delete-rule-#{ctx.rule.id}") |> render_click()
+      ctx.lv |> element("#expand-#{ctx.same_page.id}") |> render_click()
+      ctx.lv |> element("#add-rule-#{ctx.same_page.id}") |> render_click()
+      rule = first_rule(ctx.survey)
+      form = "#rule-action-#{rule.id}"
+      ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})
+      ctx.lv |> element(form) |> render_change(%{"target_page" => "2"})
+
+      ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0", "Page 1 of 3")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.gate.id}")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.same_page.id}")
+      refute has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.next_page.id}")
+
+      render_change(ctx.lv, "preview_answer", %{
+        "question_id" => ctx.same_page.id,
+        "value" => %{"text" => "Jump"}
+      })
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-2", "Page 3 of 3")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.last_page.id}")
+      ctx.lv |> element("#preview-back") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0")
+      assert has_element?(ctx.lv, "#preview-screen #survey-question-#{ctx.same_page.id}")
+      assert Athena.Repo.aggregate(SurveyResponse, :count) == 0
+      assert Athena.Repo.aggregate(SurveyAnswer, :count) == 0
+    end
+
+    test "all-at-once preview shows every page with separators", ctx do
+      ctx.lv |> element("#delete-rule-#{ctx.rule.id}") |> render_click()
+
+      ctx.lv
+      |> element("#survey-display-form")
+      |> render_change(%{"display" => %{"pagination" => "all_at_once"}})
+
+      ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
+      for page <- 0..2, do: assert(has_element?(ctx.lv, "#preview-screen-page-#{page}"))
+
+      for question <- [ctx.gate, ctx.same_page, ctx.next_page, ctx.last_page],
+          do: assert(has_element?(ctx.lv, "#preview-screen #survey-question-#{question.id}"))
+
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-finished")
+    end
+
+    test "one-question mode still indicates which survey page the question belongs to", ctx do
+      ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0", "Question 1 of 2")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-0", "Question 2 of 2")
+      ctx.lv |> element("#preview-next") |> render_click()
+      assert has_element?(ctx.lv, "#preview-screen-page-1", "Page 2 of 3")
+    end
+
     test "switching between question and page actions supplies and saves the right target", ctx do
       form = "#rule-action-#{ctx.rule.id}"
       ctx.lv |> element(form) |> render_change(%{"action" => "goto_page"})

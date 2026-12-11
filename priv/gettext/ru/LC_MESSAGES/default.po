@@ -11992,3 +11992,33 @@ msgstr "Вы ещё не завершили опрос. Продолжите с 
 #, elixir-autogen, elixir-format
 msgid "Stable question and answer codes"
 msgstr "Постоянные коды вопросов и ответов"
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1600
+#, elixir-autogen, elixir-format
+msgid "All questions at once"
+msgstr "Все вопросы сразу"
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1598
+#, elixir-autogen, elixir-format
+msgid "By survey pages"
+msgstr "По страницам опроса"
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1598
+#, elixir-autogen, elixir-format
+msgid "One question at a time"
+msgstr "По одному вопросу"
+
+#: lib/athena_web/components/survey_components.ex:66
+#, elixir-autogen, elixir-format
+msgid "Question %{number} of %{total}"
+msgstr "Вопрос %{number} из %{total}"
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:200
+#, elixir-autogen, elixir-format
+msgid "Question display"
+msgstr "Показ вопросов"
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1681
+#, elixir-autogen, elixir-format
+msgid "Switch to a paginated display before adding branching rules."
+msgstr "Чтобы добавить правила переходов, включите показ по вопросам или страницам."

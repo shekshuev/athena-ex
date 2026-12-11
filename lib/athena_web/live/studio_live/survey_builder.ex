@@ -34,7 +34,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   import AthenaWeb.SurveyComponents,
     only: [
-      question: 1,
+      survey_screen: 1,
       question_editor: 1,
       logic_editor: 1,
       logic_report: 1,
@@ -195,6 +195,20 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
             </div>
           </div>
         </.sticky_header>
+
+        <.form
+          for={@display_form}
+          id="survey-display-form"
+          phx-change="update_pagination"
+          class="mb-6"
+        >
+          <.input
+            field={@display_form[:pagination]}
+            type="select"
+            label={gettext("Question display")}
+            options={pagination_options(@branches)}
+          />
+        </.form>
 
         <div class="mb-6">
           <.survey_message_editor survey={@survey} field="welcome" label={gettext("Welcome")} />
@@ -655,8 +669,10 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
         </div>
 
         <div :if={@preview.started? && !@preview.finished? && @preview.current}>
-          <.question
-            question={@preview.current}
+          <.survey_screen
+            id="preview-screen"
+            flow={@preview.flow}
+            current={@preview.current}
             mode={:preview}
             answers={@preview.answers}
             event="preview_answer"
@@ -1235,7 +1251,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
   def handle_event("preview_next", _params, socket) do
     preview = socket.assigns.preview
 
-    case Flow.next_question(preview.flow, preview.current, preview.answers) do
+    case Flow.next_screen(preview.flow, preview.current, preview.answers) do
       :end ->
         {:noreply, assign(socket, preview: %{preview | finished?: true})}
 
@@ -1264,6 +1280,18 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
   end
 
   # -- survey lifecycle -----------------------------------------------------
+
+  def handle_event("update_pagination", %{"display" => %{"pagination" => pagination}}, socket) do
+    case Surveys.update_survey(socket.assigns.survey, %{
+           "settings" => %{"pagination" => pagination}
+         }) do
+      {:ok, survey} ->
+        {:noreply, socket |> assign(survey: survey, preview: nil) |> load_questions()}
+
+      {:error, reason} ->
+        {:noreply, report(socket, reason)}
+    end
+  end
 
   def handle_event("rename_survey", %{"title" => title}, socket) do
     case Surveys.update_survey(socket.assigns.survey, %{"title" => title}) do
@@ -1367,6 +1395,8 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
     assign(socket,
       questions: questions,
+      display_form:
+        to_form(%{"pagination" => to_string(survey.settings.pagination)}, as: :display),
       usage: Content.courses_using_survey(survey.id),
       branches: branches,
       logic_issues: Flow.validate_graph(flow),
@@ -1579,6 +1609,17 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   # -- preview helpers ------------------------------------------------------
 
+  defp pagination_options(branches) do
+    options = [
+      {gettext("One question at a time"), "one_per_page"},
+      {gettext("By survey pages"), "by_page"}
+    ]
+
+    if Enum.all?(branches, fn {_id, rules} -> rules == [] end),
+      do: options ++ [{gettext("All questions at once"), "all_at_once"}],
+      else: options
+  end
+
   defp fresh_preview(socket) do
     flow =
       Flow.build(socket.assigns.survey, socket.assigns.questions, all_rules(socket))
@@ -1656,7 +1697,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
       put_flash(
         socket,
         :error,
-        gettext("Switch to one question per page before adding branching rules.")
+        gettext("Switch to a paginated display before adding branching rules.")
       )
 
   defp report(socket, :question_not_found),
