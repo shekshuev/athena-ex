@@ -11976,3 +11976,13 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "Enter a code for every answer option before publishing."
 msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1718
+#, elixir-autogen, elixir-format
+msgid "That page no longer exists. Please try moving the question again."
+msgstr ""
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1721
+#, elixir-autogen, elixir-format
+msgid "This page has incoming branching rules. Keep a question on it or change those rules first."
+msgstr ""

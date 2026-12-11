@@ -310,67 +310,79 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
         <div
           :if={@questions != []}
           id="survey-questions"
-          phx-hook="Sortable"
-          data-event-name="reorder"
-          class="space-y-4"
+          class="space-y-6"
         >
-          <div
-            :for={{question, index} <- Enum.with_index(@questions, 1)}
-            id={"question-#{question.id}"}
-            data-id={question.id}
-            class="relative group flex flex-col scroll-mt-20"
+          <section
+            :for={{{page, questions}, page_index} <- Enum.with_index(@question_pages)}
+            id={"survey-page-section-#{page}"}
           >
-            <.page_divider :if={new_page?(@questions, question)} page={question.page} />
-
-            <%!-- Outside the card, in the gutter, the way the course builder
+            <.page_divider page={page_index} />
+            <div
+              id={"survey-page-#{page}"}
+              phx-hook="Sortable"
+              data-event-name="reorder"
+              data-group={"survey-#{@survey.id}"}
+              data-page={page}
+              data-sortable-disabled={to_string(not @editable?)}
+              class="min-h-12 space-y-4 pb-4"
+            >
+              <div
+                :for={question <- questions}
+                id={"question-#{question.id}"}
+                data-id={question.id}
+                class="relative group flex flex-col scroll-mt-20"
+              >
+                <%!-- Outside the card, in the gutter, the way the course builder
                   puts them: controls overlapping the content would compete
                   with the question's own inputs for the same clicks. --%>
-            <div
-              :if={@editable?}
-              class="absolute -left-8 top-2 z-20 hidden flex-col items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 sm:flex"
-            >
-              <.button
-                phx-click="move_question_up"
-                phx-value-question_id={question.id}
-                class="min-h-7 h-7 w-7 flex items-center justify-center bg-base-100 border border-base-300 shadow-xs hover:text-primary hover:border-primary transition-colors cursor-pointer rounded-sm text-base-content/50"
-                title={gettext("Move Up")}
-              >
-                <.icon name="hero-chevron-up" class="size-4" />
-              </.button>
-              <div
-                class="cursor-grab drag-handle min-h-7 h-7 w-7 flex items-center justify-center bg-base-100 border border-base-300 shadow-xs hover:text-primary hover:border-primary transition-colors rounded-sm text-base-content/50"
-                title={gettext("Drag to Reorder")}
-              >
-                <.icon name="hero-bars-3" class="size-4" />
+                <div
+                  :if={@editable?}
+                  class="absolute -left-8 top-2 z-20 hidden flex-col items-center gap-1.5 opacity-0 transition-opacity group-hover:opacity-100 sm:flex"
+                >
+                  <.button
+                    phx-click="move_question_up"
+                    phx-value-question_id={question.id}
+                    class="min-h-7 h-7 w-7 flex items-center justify-center bg-base-100 border border-base-300 shadow-xs hover:text-primary hover:border-primary transition-colors cursor-pointer rounded-sm text-base-content/50"
+                    title={gettext("Move Up")}
+                  >
+                    <.icon name="hero-chevron-up" class="size-4" />
+                  </.button>
+                  <div
+                    class="cursor-grab drag-handle min-h-7 h-7 w-7 flex items-center justify-center bg-base-100 border border-base-300 shadow-xs hover:text-primary hover:border-primary transition-colors rounded-sm text-base-content/50"
+                    title={gettext("Drag to Reorder")}
+                  >
+                    <.icon name="hero-bars-3" class="size-4" />
+                  </div>
+                  <.button
+                    phx-click="move_question_down"
+                    phx-value-question_id={question.id}
+                    class="min-h-7 h-7 w-7 flex items-center justify-center bg-base-100 border border-base-300 shadow-xs hover:text-primary hover:border-primary transition-colors cursor-pointer rounded-sm text-base-content/50"
+                    title={gettext("Move Down")}
+                  >
+                    <.icon name="hero-chevron-down" class="size-4" />
+                  </.button>
+                </div>
+
+                <.question_card
+                  question={question}
+                  index={question.position + 1}
+                  questions={@questions}
+                  rules={Map.get(@branches, question.id, [])}
+                  expanded?={@expanded_id == question.id}
+                  type_menu?={@type_menu_for == question.id}
+                  editable?={@editable?}
+                />
+
+                <%!-- Adds directly below this question rather than at the end. --%>
+                <div
+                  :if={@editable? && @expanded_id == question.id}
+                  class="relative z-40 mt-6 mb-10 flex justify-center animate-in fade-in zoom-in duration-200"
+                >
+                  <.add_question_panel variant="inline" after_id={question.id} />
+                </div>
               </div>
-              <.button
-                phx-click="move_question_down"
-                phx-value-question_id={question.id}
-                class="min-h-7 h-7 w-7 flex items-center justify-center bg-base-100 border border-base-300 shadow-xs hover:text-primary hover:border-primary transition-colors cursor-pointer rounded-sm text-base-content/50"
-                title={gettext("Move Down")}
-              >
-                <.icon name="hero-chevron-down" class="size-4" />
-              </.button>
             </div>
-
-            <.question_card
-              question={question}
-              index={index}
-              questions={@questions}
-              rules={Map.get(@branches, question.id, [])}
-              expanded?={@expanded_id == question.id}
-              type_menu?={@type_menu_for == question.id}
-              editable?={@editable?}
-            />
-
-            <%!-- Adds directly below this question rather than at the end. --%>
-            <div
-              :if={@editable? && @expanded_id == question.id}
-              class="relative z-40 mt-6 mb-10 flex justify-center animate-in fade-in zoom-in duration-200"
-            >
-              <.add_question_panel variant="inline" after_id={question.id} />
-            </div>
-          </div>
+          </section>
         </div>
 
         <div :if={@editable?} class="mt-auto pt-8 z-30">
@@ -756,6 +768,16 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
       >
         <.icon name={type_icon(type)} class="size-5" />
       </.button>
+      <button
+        type="button"
+        id={"inline-page-break-#{@after_id}"}
+        phx-click="add_page_break"
+        phx-value-after_id={@after_id}
+        title={gettext("Page break")}
+        class="btn btn-sm btn-ghost btn-square rounded-sm hover:text-primary"
+      >
+        <.icon name="hero-scissors" class="size-5" />
+      </button>
     </div>
     """
   end
@@ -772,14 +794,6 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
       <div class="h-px flex-1 bg-base-300"></div>
     </div>
     """
-  end
-
-  defp new_page?(questions, question) do
-    case Enum.find_index(questions, &(&1.id == question.id)) do
-      0 -> false
-      nil -> false
-      index -> Enum.at(questions, index - 1).page != question.page
-    end
   end
 
   defp prompt_preview(question) do
@@ -952,37 +966,26 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
     end
   end
 
-  # SortableJS reports only the move, not the resulting order, so the new
-  # order is computed from the list this LiveView already holds.
-  def handle_event("reorder", %{"id" => id, "new_index" => new_index}, socket) do
-    case ensure_editable(socket) do
-      :ok ->
-        ordered =
-          socket.assigns.questions
-          |> Enum.map(& &1.id)
-          |> List.delete(id)
-          |> List.insert_at(new_index, id)
-
-        case Surveys.reorder_questions(socket.assigns.survey.id, ordered) do
-          {:ok, _questions} -> {:noreply, load_questions(socket)}
-          {:error, reason} -> {:noreply, report(socket, reason)}
-        end
-
-      {:error, reason} ->
-        {:noreply, report(socket, reason)}
+  # Each sortable page sends the destination page and its local insertion index.
+  def handle_event("reorder", %{"id" => id, "new_index" => index} = params, socket) do
+    with :ok <- ensure_editable(socket),
+         {:ok, question} <- fetch_question(socket, id),
+         {:ok, page} <- layout_number(Map.get(params, "page", question.page)),
+         {:ok, index} <- layout_number(index),
+         {:ok, _questions} <- Surveys.move_question_to_page(question, page, index) do
+      {:noreply, load_questions(socket)}
+    else
+      {:error, reason} -> {:noreply, socket |> load_questions() |> report(reason)}
     end
   end
 
-  def handle_event("add_page_break", _params, socket) do
-    case ensure_editable(socket) do
-      :ok ->
-        # A page break is not a row of its own: it is the page number of every
-        # question from here on. Modelling it as data rather than as a marker
-        # question keeps `Flow` free of a type that is not a question.
-        {:noreply, bump_last_page(socket)}
-
-      {:error, reason} ->
-        {:noreply, report(socket, reason)}
+  def handle_event("add_page_break", params, socket) do
+    with :ok <- ensure_editable(socket),
+         {:ok, question} <-
+           Surveys.add_page_break(socket.assigns.survey, blank_to_nil(params["after_id"])) do
+      {:noreply, socket |> assign(expanded_id: question.id) |> load_questions()}
+    else
+      {:error, reason} -> {:noreply, report(socket, reason)}
     end
   end
 
@@ -1345,6 +1348,17 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
     end
   end
 
+  defp layout_number(value) when is_integer(value) and value >= 0, do: {:ok, value}
+
+  defp layout_number(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {number, ""} when number >= 0 -> {:ok, number}
+      _ -> {:error, :page_not_found}
+    end
+  end
+
+  defp layout_number(_value), do: {:error, :page_not_found}
+
   defp move_question(socket, id, direction) do
     with :ok <- ensure_editable(socket),
          {:ok, question} <- fetch_question(socket, id),
@@ -1389,6 +1403,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
     assign(socket,
       questions: questions,
+      question_pages: questions |> Enum.group_by(& &1.page) |> Enum.sort_by(&elem(&1, 0)),
       display_form:
         to_form(%{"pagination" => to_string(survey.settings.pagination)}, as: :display),
       usage: Content.courses_using_survey(survey.id),
@@ -1397,21 +1412,6 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
       editable?: Surveys.survey_editable?(survey),
       response_count: length(Surveys.list_responses(survey.id))
     )
-  end
-
-  defp bump_last_page(socket) do
-    case List.last(socket.assigns.questions) do
-      nil ->
-        report(socket, :no_questions)
-
-      last ->
-        attrs = %{"page" => last.page + 1, "after_id" => nil}
-
-        case Surveys.add_question(socket.assigns.survey, :open_text, attrs) do
-          {:ok, question} -> socket |> assign(expanded_id: question.id) |> load_questions()
-          {:error, reason} -> report(socket, reason)
-        end
-    end
   end
 
   defp maybe_warn_rules_dropped(socket, question) do
@@ -1729,6 +1729,24 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   defp report(socket, :no_questions),
     do: put_flash(socket, :error, gettext("Add a question first."))
+
+  defp report(socket, :page_not_found),
+    do:
+      put_flash(
+        socket,
+        :error,
+        gettext("That page no longer exists. Please try moving the question again.")
+      )
+
+  defp report(socket, :page_in_use),
+    do:
+      put_flash(
+        socket,
+        :error,
+        gettext(
+          "This page has incoming branching rules. Keep a question on it or change those rules first."
+        )
+      )
 
   defp report(socket, :missing_answer_codes),
     do:

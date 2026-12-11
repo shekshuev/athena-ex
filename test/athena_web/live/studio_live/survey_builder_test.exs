@@ -442,6 +442,44 @@ defmodule AthenaWeb.StudioLive.SurveyBuilderTest do
 
       assert Enum.map(questions, & &1.page) == [0, 0, 0, 1]
     end
+
+    test "questions move between stable page containers instead of carrying their divider", ctx do
+      [a, b, c] = ctx.questions
+      ctx.lv |> element("#add-page-break") |> render_click()
+      [_, _, _, last] = Surveys.list_questions(ctx.survey.id)
+      render_hook(ctx.lv, "reorder", %{"id" => b.id, "page" => "1", "new_index" => 0})
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{a.id}")
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{c.id}")
+      refute has_element?(ctx.lv, "#survey-page-0 #question-#{b.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{b.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{last.id}")
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.page) == [0, 0, 1, 1]
+      assert Surveys.get_question(b.id).page == 1
+      render_hook(ctx.lv, "reorder", %{"id" => b.id, "page" => "0", "new_index" => 1})
+
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.id) == [
+               a.id,
+               b.id,
+               c.id,
+               last.id
+             ]
+
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{b.id}")
+    end
+
+    test "an inline break splits a page in the middle and shifts later pages", ctx do
+      [a, b, c] = ctx.questions
+      ctx.lv |> element("#add-page-break") |> render_click()
+      [_, _, _, last] = Surveys.list_questions(ctx.survey.id)
+      ctx.lv |> element("#expand-#{a.id}") |> render_click()
+      ctx.lv |> element("#inline-page-break-#{a.id}") |> render_click()
+      assert Enum.map(Surveys.list_questions(ctx.survey.id), & &1.page) == [0, 1, 1, 2]
+      assert has_element?(ctx.lv, "#survey-page-0 #question-#{a.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{b.id}")
+      assert has_element?(ctx.lv, "#survey-page-1 #question-#{c.id}")
+      assert has_element?(ctx.lv, "#survey-page-2 #question-#{last.id}")
+      assert length(Surveys.list_questions(ctx.survey.id)) == 4
+    end
   end
 
   describe "publishing" do

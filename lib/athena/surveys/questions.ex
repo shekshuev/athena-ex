@@ -13,7 +13,7 @@ defmodule Athena.Surveys.Questions do
   import Ecto.Query
 
   alias Athena.Repo
-  alias Athena.Surveys.{Positions, QuestionTypes, Survey, SurveyBranch, SurveyQuestion}
+  alias Athena.Surveys.{Positions, QuestionTypes, Survey, SurveyBranch, SurveyQuestion, Surveys}
 
   @doc "Lists a survey's questions in `position` order."
   @spec list_questions(binary()) :: [SurveyQuestion.t()]
@@ -118,28 +118,127 @@ defmodule Athena.Surveys.Questions do
   @spec move_question(SurveyQuestion.t(), :up | :down) ::
           {:ok, [SurveyQuestion.t()]} | {:error, any()}
   def move_question(%SurveyQuestion{} = question, direction) do
-    ids = question.survey_id |> list_questions() |> Enum.map(& &1.id)
+    Repo.transaction(fn ->
+      editable_survey!(question.survey_id)
+      questions = question.survey_id |> list_questions() |> page_order()
+      index = Enum.find_index(questions, &(&1.id == question.id))
+      move_adjacent(questions, index, direction)
+      list_questions(question.survey_id)
+    end)
+  end
 
-    # The nil check has to come before the arithmetic, not after it: a
-    # question deleted from under this call would have crashed on `index - 1`
-    # long before a guard further down could notice.
-    case Enum.find_index(ids, &(&1 == question.id)) do
-      nil ->
-        {:ok, list_questions(question.survey_id)}
+  defp move_adjacent(_questions, nil, _direction), do: :ok
 
-      index ->
-        target = if direction == :up, do: index - 1, else: index + 1
+  defp move_adjacent(questions, index, direction) do
+    target = if direction == :up, do: index - 1, else: index + 1
 
-        if target >= 0 and target < length(ids) do
-          ids
-          |> List.delete_at(index)
-          |> List.insert_at(target, question.id)
-          |> then(&reorder_questions(question.survey_id, &1))
-        else
-          # Already at an edge: a no-op, not an error.
-          {:ok, list_questions(question.survey_id)}
-        end
+    if target >= 0 and target < length(questions) do
+      question = Enum.at(questions, index)
+      neighbor = Enum.at(questions, target)
+      without = Enum.reject(questions, &(&1.id == question.id))
+
+      local_index =
+        without
+        |> Enum.filter(&(&1.page == neighbor.page))
+        |> Enum.find_index(&(&1.id == neighbor.id))
+
+      move_to_page!(
+        questions,
+        question,
+        neighbor.page,
+        local_index + if(direction == :down, do: 1, else: 0)
+      )
     end
+  end
+
+  @doc "Moves one question to a specific page and local position, atomically preserving page blocks."
+  @spec move_question_to_page(SurveyQuestion.t(), non_neg_integer(), non_neg_integer()) ::
+          {:ok, [SurveyQuestion.t()]} | {:error, any()}
+  def move_question_to_page(question, page, index)
+      when is_integer(page) and page >= 0 and is_integer(index) and index >= 0 do
+    Repo.transaction(fn ->
+      editable_survey!(question.survey_id)
+      questions = question.survey_id |> list_questions() |> page_order()
+
+      current =
+        Enum.find(questions, &(&1.id == question.id)) || Repo.rollback(:question_not_found)
+
+      if not Enum.any?(questions, &(&1.page == page)), do: Repo.rollback(:page_not_found)
+      move_to_page!(questions, current, page, index)
+      list_questions(question.survey_id)
+    end)
+  end
+
+  def move_question_to_page(_question, _page, _index), do: {:error, :page_not_found}
+
+  defp move_to_page!(questions, question, page, index) do
+    ensure_source_page!(questions, question, page)
+    moved = question |> Ecto.Changeset.change(page: page) |> Repo.update!()
+    groups = questions |> Enum.reject(&(&1.id == question.id)) |> Enum.group_by(& &1.page)
+    target = groups |> Map.get(page, []) |> List.insert_at(index, moved)
+
+    groups
+    |> Map.put(page, target)
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.flat_map(&elem(&1, 1))
+    |> Positions.apply_order()
+  end
+
+  defp ensure_source_page!(questions, question, page) do
+    if page != question.page and Enum.count(questions, &(&1.page == question.page)) == 1 and
+         Repo.exists?(
+           from b in SurveyBranch,
+             where:
+               b.survey_id == ^question.survey_id and b.action == :goto_page and
+                 b.target_page == ^question.page
+         ) do
+      Repo.rollback(:page_in_use)
+    end
+  end
+
+  @doc "Splits a page after a question; at a page end, creates an empty open-text question on the new page."
+  @spec add_page_break(Survey.t(), binary() | nil) :: {:ok, SurveyQuestion.t()} | {:error, any()}
+  def add_page_break(%Survey{} = survey, after_id \\ nil) do
+    Repo.transaction(fn ->
+      editable_survey!(survey.id)
+      questions = survey.id |> list_questions() |> page_order()
+      previous = page_break_anchor!(questions, after_id)
+      page = previous.page + 1
+
+      from(q in SurveyQuestion, where: q.survey_id == ^survey.id and q.page >= ^page)
+      |> Repo.update_all(inc: [page: 1])
+
+      from(b in SurveyBranch,
+        where: b.survey_id == ^survey.id and b.action == :goto_page and b.target_page >= ^page
+      )
+      |> Repo.update_all(inc: [target_page: 1])
+
+      tail =
+        Enum.filter(questions, &(&1.page == previous.page and &1.position > previous.position))
+
+      first = split_page!(survey, previous, page, tail)
+      survey.id |> list_questions() |> page_order() |> Positions.apply_order()
+      Repo.reload!(first)
+    end)
+  end
+
+  defp page_break_anchor!([], _after_id), do: Repo.rollback(:no_questions)
+  defp page_break_anchor!(questions, nil), do: List.last(questions)
+
+  defp page_break_anchor!(questions, after_id),
+    do: Enum.find(questions, &(&1.id == after_id)) || Repo.rollback(:question_not_found)
+
+  defp split_page!(survey, previous, page, []) do
+    case insert_after(survey, :open_text, previous, %{"page" => page}) do
+      {:ok, question} -> question
+      {:error, changeset} -> Repo.rollback(changeset)
+    end
+  end
+
+  defp split_page!(_survey, _previous, page, tail) do
+    ids = Enum.map(tail, & &1.id)
+    from(q in SurveyQuestion, where: q.id in ^ids) |> Repo.update_all(set: [page: page])
+    hd(tail)
   end
 
   @doc """
@@ -259,7 +358,10 @@ defmodule Athena.Surveys.Questions do
   end
 
   @doc """
-  Applies a new order, given the question ids in their intended sequence.
+  Applies an order within each page, keeping pages contiguous and ordered.
+
+  Moving between pages requires `move_question_to_page/3`, with an explicit
+  destination page and local index.
 
   Ids not belonging to `survey_id` are ignored, and any question the caller
   left out keeps its relative place at the end - a stale drag event from a
@@ -269,16 +371,32 @@ defmodule Athena.Surveys.Questions do
   @spec reorder_questions(binary(), [binary()]) :: {:ok, [SurveyQuestion.t()]} | {:error, any()}
   def reorder_questions(survey_id, ordered_ids) do
     Repo.transaction(fn ->
+      editable_survey!(survey_id)
       existing = list_questions(survey_id)
       by_id = Map.new(existing, &{&1.id, &1})
 
       ordered = ordered_ids |> Enum.uniq() |> Enum.filter(&Map.has_key?(by_id, &1))
       remaining = Enum.reject(existing, &(&1.id in ordered))
 
-      Positions.apply_order(Enum.map(ordered, &Map.fetch!(by_id, &1)) ++ remaining)
+      (Enum.map(ordered, &Map.fetch!(by_id, &1)) ++ remaining)
+      |> page_order()
+      |> Positions.apply_order()
 
       list_questions(survey_id)
     end)
+  end
+
+  defp page_order(questions) do
+    questions
+    |> Enum.group_by(& &1.page)
+    |> Enum.sort_by(&elem(&1, 0))
+    |> Enum.flat_map(&elem(&1, 1))
+  end
+
+  defp editable_survey!(id) do
+    survey = lock_survey(id)
+    if not Surveys.editable?(survey), do: Repo.rollback(:locked)
+    survey
   end
 
   defp shift_down(survey_id, from_position) do

@@ -1,6 +1,7 @@
 import { codeEditorLanguage, updateCodeEditorLanguage } from "./code_editor_languages";
 import { Passkey } from "./passkey";
 import { SurveyChoice } from "./survey_choice";
+import { groupedMovePayload, restoreSortOrigin } from "./sortable_groups";
 import { Compartment, EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { Editor, Extension } from "@tiptap/core";
@@ -441,10 +442,21 @@ Hooks.Sortable = {
     this.el.addEventListener("mousedown", this.handleMousedown);
 
     this.sortable = new Sortable(this.el, {
+      group: this.el.dataset.group,
+      disabled: this.el.dataset.sortableDisabled === "true",
       animation: 150,
       handle: ".drag-handle",
       ghostClass: "bg-base-200",
       onEnd: (evt) => {
+        if (this.el.dataset.group) {
+          const payload = groupedMovePayload(evt);
+          for (const editor of evt.item.querySelectorAll('[phx-hook="TiptapEditor"]')) {
+            editor.dispatchEvent(new CustomEvent("tiptap:flush"));
+          }
+          restoreSortOrigin(evt);
+          this.pushEvent(eventName, { ...payload, draft_revision: draftRevision });
+          return;
+        }
         this.pushEvent(eventName, {
           ...this.el.dataset,
           draft_revision: draftRevision,
@@ -456,6 +468,7 @@ Hooks.Sortable = {
     });
   },
   updated() {
+    this.sortable.option("disabled", this.el.dataset.sortableDisabled === "true");
     // Reordering the list (this hook's own `updated()`, since its child
     // count/order changed) blurs the *active* block's editor to <body> in
     // real browsers - morphdom repositions that block's `phx-update=ignore`
@@ -487,7 +500,12 @@ Hooks.TiptapEditor = {
     const draftRevision = this.el.closest("[data-draft-revision]")?.dataset.draftRevision;
     const isReadOnly = this.el.dataset.readonly === "true";
     let timeout;
-    this.cancelPendingUpdate = () => clearTimeout(timeout);
+    this.cancelPendingUpdate = () => {
+      clearTimeout(timeout);
+      this.flushPendingUpdate = null;
+    };
+    this.handleFlushPending = () => this.flushPendingUpdate?.();
+    this.el.addEventListener("tiptap:flush", this.handleFlushPending);
 
     // Opens the server-rendered "insert/edit link" modal (`LinkFormComponent`,
     // wired per-host - see `open_link_modal`/`apply_link`/`remove_link` in
@@ -847,7 +865,9 @@ Hooks.TiptapEditor = {
         if (isReadOnly) return;
         updateToolbarState(editor);
         clearTimeout(timeout);
-        timeout = setTimeout(() => {
+        this.flushPendingUpdate = () => {
+          clearTimeout(timeout);
+          this.flushPendingUpdate = null;
           const inputId = hook.el.dataset.inputId;
 
           if (inputId) {
@@ -870,7 +890,8 @@ Hooks.TiptapEditor = {
               }
             }
           }
-        }, 500);
+        };
+        timeout = setTimeout(this.flushPendingUpdate, 500);
       },
       onSelectionUpdate: ({ editor }) => {
         if (!isReadOnly) updateToolbarState(editor);
@@ -1340,6 +1361,7 @@ Hooks.TiptapEditor = {
 
   destroyed() {
     if (this.cancelPendingUpdate) this.cancelPendingUpdate();
+    this.el.removeEventListener("tiptap:flush", this.handleFlushPending);
     if (this.detachTelemetry) this.detachTelemetry();
     if (this.editor) this.editor.destroy();
     if (this.handleInsertMedia) {

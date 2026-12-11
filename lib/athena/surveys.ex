@@ -106,6 +106,8 @@ defmodule Athena.Surveys do
   defdelegate delete_question(question), to: Questions
   defdelegate duplicate_question(question), to: Questions
   defdelegate move_question(question, direction), to: Questions
+  defdelegate move_question_to_page(question, page, index), to: Questions
+  defdelegate add_page_break(survey, after_id \\ nil), to: Questions
   defdelegate reorder_questions(survey_id, ordered_ids), to: Questions
 
   # Branches

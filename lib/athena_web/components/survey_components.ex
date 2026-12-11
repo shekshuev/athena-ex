@@ -1635,7 +1635,16 @@ defmodule AthenaWeb.SurveyComponents do
     |> Enum.map(& &1.page)
     |> Enum.uniq()
     |> Enum.sort()
-    |> Enum.map(&{gettext("Page %{number}", number: &1 + 1), &1})
+    |> Enum.map(&{gettext("Page %{number}", number: page_number(questions, &1)), &1})
+  end
+
+  defp page_number(questions, page) do
+    pages = questions |> Enum.map(& &1.page) |> Enum.uniq() |> Enum.sort()
+
+    case Enum.find_index(pages, &(&1 == page)) do
+      nil -> page + 1
+      index -> index + 1
+    end
   end
 
   defp clause_choices(%{type: :dichotomous} = tested) do
@@ -1713,7 +1722,7 @@ defmodule AthenaWeb.SurveyComponents do
         gettext("skip the next question")
 
       :goto_page ->
-        gettext("go to page %{number}", number: rule.target_page + 1)
+        gettext("go to page %{number}", number: page_number(questions, rule.target_page))
 
       :goto_question ->
         case Enum.find(questions, &(&1.id == rule.target_question_id)) do
