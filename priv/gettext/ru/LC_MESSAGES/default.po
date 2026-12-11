@@ -12022,3 +12022,8 @@ msgstr "Показ вопросов"
 #, elixir-autogen, elixir-format
 msgid "Switch to a paginated display before adding branching rules."
 msgstr "Чтобы добавить правила переходов, включите показ по вопросам или страницам."
+
+#: lib/athena_web/live/studio_live/survey_builder.ex:1738
+#, elixir-autogen, elixir-format
+msgid "Enter a code for every answer option before publishing."
+msgstr "Перед публикацией введите код для каждого варианта ответа, включая «Другое»."

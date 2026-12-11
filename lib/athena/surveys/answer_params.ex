@@ -39,11 +39,13 @@ defmodule Athena.Surveys.AnswerParams do
     %{}
     |> put_string(params, "choice_id")
     |> put_string(params, "other_text")
+    |> select_other(:single_choice)
   end
 
   defp do_cast(:multiple_choice, params) do
     %{"choice_ids" => choice_list(params)}
     |> put_string(params, "other_text")
+    |> select_other(:multiple_choice)
   end
 
   defp do_cast(:dichotomous, params), do: put_string(%{}, params, "choice_id")
@@ -84,13 +86,31 @@ defmodule Athena.Surveys.AnswerParams do
 
   defp do_cast(:ranking, params), do: %{"choice_ids" => choice_list(params)}
 
+  defp select_other(%{"other_text" => text} = value, type) do
+    text = String.trim(text)
+    value = Map.put(value, "other_text", text)
+
+    case {text, type} do
+      {"", _} ->
+        Map.delete(value, "other_text")
+
+      {_, :single_choice} ->
+        Map.put(value, "choice_id", QuestionTypes.other_choice_id())
+
+      {_, :multiple_choice} ->
+        Map.update!(value, "choice_ids", &Enum.uniq(&1 ++ [QuestionTypes.other_choice_id()]))
+    end
+  end
+
+  defp select_other(value, _type), do: value
+
   # A checkbox group sends nothing at all when every box is cleared, so the
   # rendered form carries a blank hidden input to keep the key present. That
   # blank is dropped here, which is what makes "unchecked everything" an
   # answered-but-empty row rather than a missing one.
   defp choice_list(params) do
     case Map.get(params, "choice_ids") do
-      ids when is_list(ids) -> Enum.reject(ids, &blank?/1)
+      ids when is_list(ids) -> ids |> Enum.reject(&blank?/1) |> Enum.uniq()
       id when is_binary(id) -> Enum.reject([id], &blank?/1)
       _ -> []
     end

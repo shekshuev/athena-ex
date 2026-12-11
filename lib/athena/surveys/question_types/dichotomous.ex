@@ -14,8 +14,8 @@ defmodule Athena.Surveys.QuestionTypes.Dichotomous do
   @derive Jason.Encoder
   @primary_key false
   embedded_schema do
-    field :yes_code, :string, default: "1"
-    field :no_code, :string, default: "0"
+    field :yes_code, :string
+    field :no_code, :string
     field :yes_label, :string, default: "Yes"
     field :no_label, :string, default: "No"
   end
@@ -26,7 +26,7 @@ defmodule Athena.Surveys.QuestionTypes.Dichotomous do
   def changeset(schema, attrs) do
     schema
     |> cast(attrs, [:yes_code, :no_code, :yes_label, :no_label])
-    |> validate_required([:yes_code, :no_code, :yes_label, :no_label])
+    |> validate_required([:yes_label, :no_label])
     |> validate_length(:yes_label, max: 100)
     |> validate_length(:no_label, max: 100)
   end

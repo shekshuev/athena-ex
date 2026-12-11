@@ -676,6 +676,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
             mode={:preview}
             answers={@preview.answers}
             event="preview_answer"
+            errors={@preview.errors}
           />
         </div>
 
@@ -1250,20 +1251,12 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   def handle_event("preview_next", _params, socket) do
     preview = socket.assigns.preview
+    errors = Flow.screen_errors(preview.flow, preview.current, preview.answers)
 
-    case Flow.next_screen(preview.flow, preview.current, preview.answers) do
-      :end ->
-        {:noreply, assign(socket, preview: %{preview | finished?: true})}
-
-      {:question, next} ->
-        {:noreply,
-         assign(socket,
-           preview: %{
-             preview
-             | current: next,
-               history: [preview.current.id | preview.history]
-           }
-         )}
+    if map_size(errors) == 0 do
+      advance_preview(socket, preview)
+    else
+      {:noreply, assign(socket, preview: %{preview | errors: Map.merge(preview.errors, errors)})}
     end
   end
 
@@ -1306,6 +1299,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
         {:noreply,
          socket
          |> assign(survey: survey)
+         |> clear_flash(:error)
          |> put_flash(:info, gettext("Survey published. Students can now answer it."))}
 
       {:error, reason} ->
@@ -1607,6 +1601,36 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
     string |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
   end
 
+  defp advance_preview(socket, preview) do
+    case Flow.next_screen(preview.flow, preview.current, preview.answers) do
+      :end ->
+        errors = Flow.path_errors(preview.flow, preview.answers)
+
+        current =
+          Enum.find(Flow.screen_path(preview.flow, preview.answers), &Map.has_key?(errors, &1.id))
+
+        {:noreply,
+         assign(socket,
+           preview: %{
+             preview
+             | finished?: map_size(errors) == 0,
+               current: current,
+               errors: errors
+           }
+         )}
+
+      {:question, next} ->
+        {:noreply,
+         assign(socket,
+           preview: %{
+             preview
+             | current: next,
+               history: [preview.current.id | preview.history]
+           }
+         )}
+    end
+  end
+
   # -- preview helpers ------------------------------------------------------
 
   defp pagination_options(branches) do
@@ -1630,6 +1654,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
       answers: %{},
       history: [],
       started?: false,
+      errors: %{},
       finished?: false
     }
   end
@@ -1660,16 +1685,35 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
           question_id: question.id,
           value: value
         },
-        question.type
+        question
       )
 
     if changeset.valid? do
       answer = Ecto.Changeset.apply_changes(changeset)
-      %{preview | answers: Map.put(preview.answers, {question.id, answer.row_key}, answer)}
+
+      %{
+        preview
+        | answers: Map.put(preview.answers, {question.id, answer.row_key}, answer),
+          errors: Map.delete(preview.errors, question.id)
+      }
     else
-      preview
+      invalid_preview_choice(preview, question, changeset)
     end
   end
+
+  defp invalid_preview_choice(preview, %{type: type} = question, changeset)
+       when type in [:single_choice, :multiple_choice] do
+    answer = Ecto.Changeset.apply_changes(changeset)
+    errors = Map.put(preview.errors, question.id, Enum.map(changeset.errors, &elem(&1, 1)))
+
+    %{
+      preview
+      | answers: Map.put(preview.answers, {question.id, answer.row_key}, answer),
+        errors: errors
+    }
+  end
+
+  defp invalid_preview_choice(preview, _question, _changeset), do: preview
 
   defp truthy?(true), do: true
   defp truthy?("true"), do: true
@@ -1685,6 +1729,14 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   defp report(socket, :no_questions),
     do: put_flash(socket, :error, gettext("Add a question first."))
+
+  defp report(socket, :missing_answer_codes),
+    do:
+      put_flash(
+        socket,
+        :error,
+        gettext("Enter a code for every answer option before publishing.")
+      )
 
   defp report(socket, :unknown_type),
     do: put_flash(socket, :error, gettext("Unknown question type."))

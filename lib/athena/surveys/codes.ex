@@ -25,29 +25,16 @@ defmodule Athena.Surveys.Codes do
   def normalize_config(config), do: config
 
   defp normalize_entries(entries) do
-    if Enum.all?(entries, &is_map/1), do: assign_missing(entries), else: entries
+    Enum.map(entries, &normalize_entry/1)
   end
 
-  defp assign_missing(entries) do
-    entries =
-      Enum.map(entries, fn entry ->
-        Map.new(entry, fn {key, value} -> {to_string(key), value} end)
+  defp normalize_entry(entry) when is_map(entry),
+    do:
+      Map.new(entry, fn {key, value} ->
+        {to_string(key), if(to_string(key) == "code", do: normalize_code(value), else: value)}
       end)
 
-    used = Enum.map(entries, &integer_code(&1["code"])) |> Enum.reject(&is_nil/1)
-    next = Enum.max([0 | used]) + 1
-
-    {entries, _next} =
-      Enum.map_reduce(entries, next, fn entry, n ->
-        if Map.has_key?(entry, "code") and not is_nil(entry["code"]) do
-          {Map.update!(entry, "code", &normalize_code/1), n}
-        else
-          {Map.put(entry, "code", to_string(n)), n + 1}
-        end
-      end)
-
-    entries
-  end
+  defp normalize_entry(entry), do: entry
 
   def validate_config(%Ecto.Changeset{valid?: false} = changeset), do: changeset
 
@@ -55,10 +42,10 @@ defmodule Athena.Surveys.Codes do
     config = Ecto.Changeset.get_field(changeset, :config) || %{}
 
     Enum.reduce(@lists, changeset, fn key, acc ->
-      codes = Enum.map(List.wrap(config[key]), & &1["code"])
+      codes = config[key] |> List.wrap() |> Enum.map(& &1["code"]) |> Enum.reject(&blank?/1)
 
-      if Enum.any?(codes, &is_nil/1) or length(codes) != length(Enum.uniq(codes)) do
-        Ecto.Changeset.add_error(acc, :config, "#{key}: codes must be present and unique")
+      if length(codes) != length(Enum.uniq(codes)) do
+        Ecto.Changeset.add_error(acc, :config, "#{key}: codes must be unique")
       else
         acc
       end
@@ -66,11 +53,12 @@ defmodule Athena.Surveys.Codes do
     |> validate_reserved(config)
   end
 
-  defp validate_reserved(changeset, %{"yes_code" => code, "no_code" => code}),
-    do: Ecto.Changeset.add_error(changeset, :config, "yes and no codes must differ")
+  defp validate_reserved(changeset, %{"yes_code" => code, "no_code" => code})
+       when is_binary(code),
+       do: Ecto.Changeset.add_error(changeset, :config, "yes and no codes must differ")
 
   defp validate_reserved(changeset, %{"other_allowed" => true} = config) do
-    if is_nil(config["other_code"]) or
+    if not blank?(config["other_code"]) and
          Enum.any?(config["options"] || [], &(&1["code"] == config["other_code"])) do
       Ecto.Changeset.add_error(changeset, :config, "other code must differ from option codes")
     else
@@ -86,22 +74,30 @@ defmodule Athena.Surveys.Codes do
     question.config
     |> Map.get(key, [])
     |> List.wrap()
-    |> Enum.with_index(1)
-    |> Map.new(fn {entry, n} -> {entry["id"], to_string(entry["code"] || n)} end)
+    |> Enum.reject(&blank?(&1["code"]))
+    |> Map.new(fn entry -> {entry["id"], entry["code"]} end)
   end
+
+  def complete?(question) do
+    config = question.config
+
+    lists_complete =
+      Enum.all?(@lists, fn key -> Enum.all?(List.wrap(config[key]), &(not blank?(&1["code"]))) end)
+
+    lists_complete and reserved_complete?(question)
+  end
+
+  defp reserved_complete?(%{type: :dichotomous, config: config}),
+    do: not blank?(config["yes_code"]) and not blank?(config["no_code"])
+
+  defp reserved_complete?(%{config: %{"other_allowed" => true} = config}),
+    do: not blank?(config["other_code"])
+
+  defp reserved_complete?(_question), do: true
+
+  defp blank?(code), do: is_nil(code) or code == ""
 
   defp normalize_code(code) when is_integer(code), do: to_string(code)
   defp normalize_code(code) when is_binary(code), do: String.trim(code)
   defp normalize_code(code), do: code
-
-  defp integer_code(code) when is_integer(code), do: code
-
-  defp integer_code(code) when is_binary(code) do
-    case Integer.parse(code) do
-      {n, ""} -> n
-      _ -> nil
-    end
-  end
-
-  defp integer_code(_code), do: nil
 end

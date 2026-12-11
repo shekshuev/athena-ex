@@ -15,7 +15,7 @@ defmodule Athena.Surveys.QuestionTypes.MultipleChoice do
   @primary_key false
   embedded_schema do
     embeds_many :options, Option
-    field :other_code, :string, default: "99"
+    field :other_code, :string
     field :other_allowed, :boolean, default: false
     field :randomize, :boolean, default: false
     field :min_select, :integer

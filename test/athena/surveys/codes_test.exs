@@ -12,6 +12,16 @@ defmodule Athena.Surveys.CodesTest do
 
   test "question and answer codes survive reordering, relabelling and duplication", ctx do
     {:ok, first} = Surveys.add_question(ctx.survey, :single_choice)
+    assert Enum.all?(first.config["options"], &is_nil(&1["code"]))
+
+    options =
+      first.config["options"]
+      |> Enum.with_index(1)
+      |> Enum.map(fn {item, n} -> Map.put(item, "code", to_string(n)) end)
+
+    {:ok, first} =
+      Surveys.update_question(first, %{"config" => Map.put(first.config, "options", options)})
+
     {:ok, second} = Surveys.add_question(ctx.survey, :open_text)
     assert first.code == "Q1"
     assert second.code == "Q2"
@@ -44,22 +54,27 @@ defmodule Athena.Surveys.CodesTest do
     assert {:error, _} = Surveys.update_question(first, %{"code" => "not a variable"})
 
     [a, b] = first.config["options"]
-    config = Map.put(first.config, "options", [a, Map.put(b, "code", a["code"])])
+
+    config =
+      Map.put(first.config, "options", [Map.put(a, "code", "SAME"), Map.put(b, "code", "SAME")])
+
     assert {:error, _} = Surveys.update_question(first, %{"config" => config})
     config = Map.put(first.config, "options", [Map.put(a, "code", ""), b])
-    assert {:error, _} = Surveys.update_question(first, %{"config" => config})
+    assert {:ok, _} = Surveys.update_question(first, %{"config" => config})
+    assert {:error, :missing_answer_codes} = Surveys.publish_survey(ctx.survey)
   end
 
-  test "a newly added option receives a fresh code without changing existing codes", ctx do
+  test "a newly added option stays uncoded until the author supplies its code", ctx do
     {:ok, question} = Surveys.add_question(ctx.survey, :multiple_choice)
     [a, b] = question.config["options"]
-    a = Map.put(a, "code", 10)
+    a = Map.put(a, "code", "10")
+    b = Map.put(b, "code", "2")
 
     config =
       Map.put(question.config, "options", [a, b, %{"id" => Ecto.UUID.generate(), "text" => "New"}])
 
     {:ok, question} = Surveys.update_question(question, %{"config" => config})
-    assert Enum.map(question.config["options"], & &1["code"]) == ["10", "2", "11"]
+    assert Enum.map(question.config["options"], & &1["code"]) == ["10", "2", nil]
   end
 
   test "coded exports use variable codes and numeric answer codes while keeping labels", ctx do
@@ -90,6 +105,15 @@ defmodule Athena.Surveys.CodesTest do
       {:ok, survey} = Surveys.create_survey(ctx.owner, %{"title" => "Export #{type}"})
       {:ok, question} = Surveys.add_question(survey, type)
       key = %{multiple_choice: "options", ranking: "items", matching: "pairs"}[type]
+
+      entries =
+        question.config[key]
+        |> Enum.with_index(1)
+        |> Enum.map(fn {item, n} -> Map.put(item, "code", to_string(n)) end)
+
+      {:ok, question} =
+        Surveys.update_question(question, %{"config" => Map.put(question.config, key, entries)})
+
       [a, b] = question.config[key]
       response = insert(:survey_response, survey: survey)
 

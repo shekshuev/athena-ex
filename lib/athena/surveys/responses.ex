@@ -146,7 +146,7 @@ defmodule Athena.Surveys.Responses do
     }
 
     %SurveyAnswer{}
-    |> SurveyAnswer.changeset(attrs, question.type)
+    |> SurveyAnswer.changeset(attrs, question)
     |> Repo.insert(
       on_conflict: {:replace, @replaceable},
       conflict_target: [:response_id, :question_id, :row_key]

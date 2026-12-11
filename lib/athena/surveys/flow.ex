@@ -169,6 +169,47 @@ defmodule Athena.Surveys.Flow do
     end
   end
 
+  @doc "Validation errors for choice answers on a screen, including unanswered minimum selections."
+  def screen_errors(flow, current, answers) do
+    question_errors(screen_questions(flow, current), answers)
+  end
+
+  @doc "Validation errors along the respondent's current path, for final submission."
+  def path_errors(flow, answers), do: question_errors(screen_path(flow, answers), answers)
+
+  defp question_errors(questions, answers) do
+    Enum.reduce(questions, %{}, fn question, errors ->
+      case choice_errors(question, Map.get(answers, {question.id, ""})) do
+        [] -> errors
+        messages -> Map.put(errors, question.id, messages)
+      end
+    end)
+  end
+
+  defp choice_errors(%{type: type} = question, answer)
+       when type in [:single_choice, :multiple_choice] do
+    if is_nil(answer) and not question.required and (question.config["min_select"] || 0) == 0 do
+      []
+    else
+      value = if answer, do: answer.value, else: %{"choice_ids" => []}
+
+      SurveyAnswer.changeset(
+        %SurveyAnswer{},
+        %{
+          response_id: Ecto.UUID.generate(),
+          question_id: question.id,
+          value: value,
+          skipped: (answer && answer.skipped) || false
+        },
+        question
+      )
+      |> Map.fetch!(:errors)
+      |> Enum.map(&elem(&1, 1))
+    end
+  end
+
+  defp choice_errors(_question, _answer), do: []
+
   @doc """
   The step after `current` given `answers`: the next question, or `:end` when
   the survey is over.

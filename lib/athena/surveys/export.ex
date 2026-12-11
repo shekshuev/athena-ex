@@ -193,13 +193,14 @@ defmodule Athena.Surveys.Export do
             }
           end)
 
-        if type == :multiple_choice and question.config["other_allowed"] do
+        if type == :multiple_choice and question.config["other_allowed"] and
+             question.config["other_code"] do
           columns ++
             [
               %{
                 question: question,
                 row_key: "",
-                header: "#{code}.#{question.config["other_code"] || 99}",
+                header: "#{code}.#{question.config["other_code"]}",
                 coded: type,
                 entry_id: "other"
               }
@@ -318,15 +319,19 @@ defmodule Athena.Surveys.Export do
   defp value_code(question, answer) do
     codes =
       if question.type == :dichotomous do
-        %{"yes" => question.config["yes_code"] || 1, "no" => question.config["no_code"] || 0}
+        %{"yes" => question.config["yes_code"], "no" => question.config["no_code"]}
       else
         key = if question.type == :ranking, do: "items", else: "options"
-        Map.put(Codes.entry_codes(question, key), "other", question.config["other_code"] || 99)
+        Map.put(Codes.entry_codes(question, key), "other", question.config["other_code"])
       end
 
     case List.wrap(answer.value_choice_ids) do
-      [] -> answer.value_numeric && format_number(answer.value_numeric)
-      ids -> Enum.map_join(ids, ";", &Map.get(codes, &1, &1))
+      [] ->
+        answer.value_numeric && format_number(answer.value_numeric)
+
+      ids ->
+        values = Enum.map(ids, &Map.get(codes, &1))
+        if Enum.any?(values, &is_nil/1), do: nil, else: Enum.join(values, ";")
     end
   end
 

@@ -43,6 +43,7 @@ defmodule AthenaWeb.SurveyComponents do
   attr :answers, :map, default: %{}
   attr :mode, :atom, default: :play
   attr :event, :string, default: "survey_answer"
+  attr :errors, :map, default: %{}
 
   def survey_screen(assigns) do
     pages = Flow.pages(assigns.flow)
@@ -91,6 +92,7 @@ defmodule AthenaWeb.SurveyComponents do
           answers={@answers}
           event={@event}
           number={question.position + 1}
+          errors={Enum.map(Map.get(@errors, question.id, []), &translate_error/1)}
         />
       </section>
     </div>
@@ -169,7 +171,14 @@ defmodule AthenaWeb.SurveyComponents do
         target={@target}
       />
 
-      <p :for={error <- @errors} class="mt-3 text-sm text-error">{error}</p>
+      <div
+        :if={@errors != []}
+        id={"survey-errors-#{@question.id}"}
+        role="alert"
+        class="mt-3 space-y-1 text-sm text-error"
+      >
+        <p :for={error <- @errors}>{error}</p>
+      </div>
     </section>
     """
   end
@@ -220,6 +229,9 @@ defmodule AthenaWeb.SurveyComponents do
       phx-change={@event}
       phx-submit={@event}
       phx-target={@target}
+      phx-hook={
+        if @question.type in [:single_choice, :multiple_choice], do: "SurveyChoice", else: nil
+      }
       class={@class}
     >
       <input type="hidden" name="question_id" value={@question.id} />
@@ -699,7 +711,7 @@ defmodule AthenaWeb.SurveyComponents do
         <.input
           type="text"
           name="config[other_code]"
-          value={@question.config["other_code"] || 99}
+          value={@question.config["other_code"]}
           label={gettext("Other answer code")}
           phx-debounce="500"
         />
@@ -812,14 +824,14 @@ defmodule AthenaWeb.SurveyComponents do
       <.input
         type="text"
         name="config[yes_code]"
-        value={@config["yes_code"] || 1}
+        value={@config["yes_code"]}
         label={gettext("Positive answer code")}
         phx-debounce="500"
       />
       <.input
         type="text"
         name="config[no_code]"
-        value={@config["no_code"] || 0}
+        value={@config["no_code"]}
         label={gettext("Negative answer code")}
         phx-debounce="500"
       />

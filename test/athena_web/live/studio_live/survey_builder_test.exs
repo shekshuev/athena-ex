@@ -35,6 +35,39 @@ defmodule AthenaWeb.StudioLive.SurveyBuilderTest do
   defp builder(conn, survey), do: live(conn, ~p"/studio/surveys/#{survey.id}/builder")
 
   describe "analysis codes and rich messages" do
+    test "every choice code including Other is entered manually before publishing", ctx do
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+      view |> element("#add-single_choice") |> render_click()
+      [question] = Surveys.list_questions(ctx.survey.id)
+      assert Enum.all?(question.config["options"], &is_nil(&1["code"]))
+      view |> element("#publish-survey") |> render_click()
+      assert Surveys.get_survey(ctx.survey.id).status == :draft
+
+      for {option, code} <- Enum.zip(question.config["options"], ["AGREE", "DISAGREE"]) do
+        view
+        |> element("#entry-code-#{question.id}-#{option["id"]}")
+        |> render_change(%{"text" => code})
+      end
+
+      render_click(view, "toggle_config_flag", %{
+        "question_id" => question.id,
+        "key" => "other_allowed"
+      })
+
+      refute Surveys.get_question(question.id).config["other_code"]
+      view |> element("#publish-survey") |> render_click()
+      assert Surveys.get_survey(ctx.survey.id).status == :draft
+
+      render_change(view, "update_config", %{
+        "question_id" => question.id,
+        "config" => %{"other_code" => "WRITE_IN"}
+      })
+
+      view |> element("#publish-survey") |> render_click()
+      assert Surveys.get_survey(ctx.survey.id).status == :published
+      assert Surveys.get_question(question.id).config["other_code"] == "WRITE_IN"
+    end
+
     test "preview starts with welcome and ends with thank you", ctx do
       {:ok, _question} = Surveys.add_question(ctx.survey, :scale)
 

@@ -1,5 +1,6 @@
 import { codeEditorLanguage, updateCodeEditorLanguage } from "./code_editor_languages";
 import { Passkey } from "./passkey";
+import { SurveyChoice } from "./survey_choice";
 import { Compartment, EditorState } from "@codemirror/state";
 import { oneDark } from "@codemirror/theme-one-dark";
 import { Editor, Extension } from "@tiptap/core";
@@ -209,6 +210,7 @@ const csrfToken = document
   .getAttribute("content");
 
 const Hooks = {};
+Hooks.SurveyChoice = SurveyChoice;
 
 Hooks.ScrollToCurrentSection = {
   mounted() {

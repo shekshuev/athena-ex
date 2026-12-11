@@ -265,3 +265,27 @@ msgstr ""
 #, elixir-autogen, elixir-format
 msgid "New submissions are blocked because an earlier submission was rejected."
 msgstr ""
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Please specify your other answer."
+msgstr ""
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Choose an available answer."
+msgstr ""
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "This question requires an answer."
+msgstr ""
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Choose at least %{count} answers."
+msgid_plural "Choose at least %{count} answers."
+msgstr[0] ""
+msgstr[1] ""
+
+# Survey answer validation (dynamic Ecto errors).
+msgid "Choose at most %{count} answers."
+msgid_plural "Choose at most %{count} answers."
+msgstr[0] ""
+msgstr[1] ""
