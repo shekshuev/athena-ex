@@ -233,10 +233,9 @@ defmodule Athena.Surveys.ExportTest do
 
       assert length(table.rows) == 2
 
-      # The code is the same id the branching rules use, so a reader can
-      # follow a path through the survey in the data; the label is what makes
-      # a table readable.
-      assert ctx.yes in column(table, "value_code")
+      # Analysis codes and the stable internal choice ids are both retained.
+      assert "1" in column(table, "value_code")
+      assert ctx.yes in column(table, "value_choice_ids")
       assert "Yes" in column(table, "value_label")
       assert 4.0 in column(table, "value_numeric")
       assert column(table, "cohort") |> Enum.uniq() == ["Group A"]

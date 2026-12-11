@@ -63,8 +63,19 @@ defmodule AthenaWeb.LearnLive.PlayerSurveyTest do
     cohort
   end
 
-  defp play(conn, course, section),
-    do: live(conn, ~p"/learn/courses/#{course.id}/play/#{section.id}")
+  defp play(conn, course, section) do
+    case live(conn, ~p"/learn/courses/#{course.id}/play/#{section.id}") do
+      {:ok, view, _html} ->
+        if has_element?(view, "[id^=survey-start-]") do
+          view |> element("[id^=survey-start-]") |> render_click()
+        end
+
+        {:ok, view, render(view)}
+
+      other ->
+        other
+    end
+  end
 
   describe "conditional page jumps" do
     test "jumps to the target page, resumes there, and reevaluates after going back", ctx do
@@ -130,6 +141,92 @@ defmodule AthenaWeb.LearnLive.PlayerSurveyTest do
     end
   end
 
+  describe "welcome, continue and thank you" do
+    test "opening is read-only, starting persists progress, and returning offers continue", ctx do
+      enroll_individually(ctx.student, ctx.course)
+      {survey, [first, second]} = published_survey()
+
+      {:ok, _} =
+        Surveys.update_survey(survey, %{
+          "welcome" => tiptap_doc("Welcome-intro"),
+          "thank_you" => tiptap_doc("Thank-you-finish")
+        })
+
+      block = survey_block(ctx.section, survey)
+      path = ~p"/learn/courses/#{ctx.course.id}/play/#{ctx.section.id}"
+      {:ok, view, _} = live(ctx.conn, path)
+
+      assert has_element?(
+               view,
+               "#survey-welcome-#{block.id}[data-content*='Welcome-intro'][data-readonly=true]"
+             )
+
+      refute has_element?(view, "#survey-question-#{first.id}")
+      assert Repo.aggregate(SurveyResponse, :count) == 0
+
+      render_change(view, "survey_answer", %{
+        "question_id" => first.id,
+        "value" => %{"number" => "4"}
+      })
+
+      render_click(view, "survey_next", %{"block_id" => block.id})
+      assert Repo.aggregate(SurveyResponse, :count) == 0
+
+      view |> element("#survey-start-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-question-#{first.id}")
+      assert Repo.aggregate(SurveyResponse, :count) == 1
+      assert Repo.aggregate(SurveyAnswer, :count) == 0
+
+      render_change(view, "survey_answer", %{
+        "question_id" => first.id,
+        "value" => %{"number" => "4"}
+      })
+
+      view |> element("#survey-next-#{block.id}") |> render_click()
+      assert has_element?(view, "#survey-question-#{second.id}")
+
+      {:ok, resumed, _} = live(ctx.conn, path)
+      refute has_element?(resumed, "#survey-welcome-#{block.id}")
+      assert has_element?(resumed, "#survey-start-#{block.id}", "Continue survey")
+      refute has_element?(resumed, "#survey-question-#{second.id}")
+      resumed |> element("#survey-start-#{block.id}") |> render_click()
+      assert has_element?(resumed, "#survey-question-#{second.id}")
+      resumed |> element("#survey-next-#{block.id}") |> render_click()
+      resumed |> element("#survey-submit-#{block.id}") |> render_click()
+
+      assert has_element?(
+               resumed,
+               "#survey-thank-you-#{block.id}[data-content*='Thank-you-finish']"
+             )
+
+      refute has_element?(resumed, "#survey-start-#{block.id}")
+
+      {:ok, completed, _} = live(ctx.conn, path)
+
+      assert has_element?(
+               completed,
+               "#survey-thank-you-#{block.id}[data-content*='Thank-you-finish']"
+             )
+
+      refute has_element?(completed, "#survey-start-#{block.id}")
+      assert [%{status: :completed}] = Surveys.list_responses(survey.id)
+    end
+
+    test "starting without answering still offers continue on return", ctx do
+      enroll_individually(ctx.student, ctx.course)
+      {survey, [first, _]} = published_survey()
+      block = survey_block(ctx.section, survey)
+      path = ~p"/learn/courses/#{ctx.course.id}/play/#{ctx.section.id}"
+      {:ok, view, _} = live(ctx.conn, path)
+      view |> element("#survey-start-#{block.id}") |> render_click()
+      {:ok, returned, _} = live(ctx.conn, path)
+      assert has_element?(returned, "#survey-start-#{block.id}", "Continue survey")
+      returned |> element("#survey-start-#{block.id}") |> render_click()
+      assert has_element?(returned, "#survey-question-#{first.id}")
+      assert Repo.aggregate(SurveyAnswer, :count) == 0
+    end
+  end
+
   describe "it behaves like a block, not like an exam" do
     setup ctx do
       enroll_individually(ctx.student, ctx.course)
@@ -152,7 +249,8 @@ defmodule AthenaWeb.LearnLive.PlayerSurveyTest do
     end
 
     test "no response row is created just by opening the lesson", ctx do
-      {:ok, _lv, _html} = play(ctx.conn, ctx.course, ctx.section)
+      {:ok, _lv, _html} =
+        live(ctx.conn, ~p"/learn/courses/#{ctx.course.id}/play/#{ctx.section.id}")
 
       # Opening a lesson is not answering a survey. Auto-creating a row for
       # everyone who scrolled past would fill the results with empty

@@ -19,6 +19,7 @@ defmodule Athena.Surveys.QuestionTypes.SingleChoice do
   @primary_key false
   embedded_schema do
     embeds_many :options, Option
+    field :other_code, :string, default: "99"
     field :other_allowed, :boolean, default: false
     field :randomize, :boolean, default: false
   end
@@ -32,7 +33,7 @@ defmodule Athena.Surveys.QuestionTypes.SingleChoice do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(schema, attrs) do
     schema
-    |> cast(attrs, [:other_allowed, :randomize])
+    |> cast(attrs, [:other_code, :other_allowed, :randomize])
     |> cast_embed(:options, with: &Option.changeset/2)
     |> QuestionTypes.validate_min_options(2)
   end

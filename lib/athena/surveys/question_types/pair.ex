@@ -12,6 +12,7 @@ defmodule Athena.Surveys.QuestionTypes.Pair do
   @primary_key false
   embedded_schema do
     field :id, :binary_id
+    field :code, :string
     field :left, :string
     field :right, :string
   end
@@ -25,7 +26,9 @@ defmodule Athena.Surveys.QuestionTypes.Pair do
   @spec changeset(t(), map()) :: Ecto.Changeset.t()
   def changeset(schema, attrs) do
     schema
-    |> cast(attrs, [:id, :left, :right])
+    |> cast(attrs, [:code, :id, :left, :right])
+    |> validate_length(:code, max: 64)
+    |> validate_format(:code, ~r/^[\p{L}\p{N}_-]+$/u)
     |> validate_required([:id, :left, :right])
   end
 end

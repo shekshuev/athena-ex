@@ -44,13 +44,23 @@ defmodule Athena.Surveys.Questions do
   def add_question(%Survey{} = survey, type, attrs \\ %{}) do
     {after_id, attrs} = attrs |> normalize() |> Map.pop("after_id")
 
-    case after_id && get_question(after_id) do
-      %SurveyQuestion{survey_id: survey_id} = previous when survey_id == survey.id ->
-        insert_after(survey, type, previous, attrs)
+    Repo.transaction(fn ->
+      lock_survey(survey.id)
 
-      _ ->
-        insert_at_end(survey, type, attrs)
-    end
+      result =
+        case after_id && get_question(after_id) do
+          %SurveyQuestion{survey_id: survey_id} = previous when survey_id == survey.id ->
+            insert_after(survey, type, previous, attrs)
+
+          _ ->
+            insert_at_end(survey, type, attrs)
+        end
+
+      case result do
+        {:ok, question} -> question
+        {:error, reason} -> Repo.rollback(reason)
+      end
+    end)
   end
 
   defp insert_at_end(survey, type, attrs) do
@@ -84,6 +94,7 @@ defmodule Athena.Surveys.Questions do
   defp new_question_attrs(survey, type, position, page) do
     %{
       "survey_id" => survey.id,
+      "code" => next_code(survey.id),
       "type" => type,
       "position" => position,
       "page" => page,
@@ -218,10 +229,13 @@ defmodule Athena.Surveys.Questions do
           {:ok, SurveyQuestion.t()} | {:error, any()}
   def duplicate_question(%SurveyQuestion{} = question) do
     Repo.transaction(fn ->
+      lock_survey(question.survey_id)
+
       result =
         %SurveyQuestion{}
         |> SurveyQuestion.changeset(%{
           "survey_id" => question.survey_id,
+          "code" => next_code(question.survey_id),
           "type" => question.type,
           "body" => question.body,
           "help_text" => question.help_text,
@@ -320,6 +334,22 @@ defmodule Athena.Surveys.Questions do
     SurveyQuestion
     |> where([q], q.survey_id == ^survey_id)
     |> Repo.aggregate(:count)
+  end
+
+  defp lock_survey(survey_id) do
+    Repo.one!(from s in Survey, where: s.id == ^survey_id, lock: "FOR UPDATE")
+  end
+
+  defp next_code(survey_id) do
+    codes =
+      SurveyQuestion
+      |> where([q], q.survey_id == ^survey_id)
+      |> select([q], q.code)
+      |> Repo.all()
+
+    Stream.iterate(1, &(&1 + 1))
+    |> Enum.find(&("Q#{&1}" not in codes))
+    |> then(&"Q#{&1}")
   end
 
   defp last_page(survey_id) do

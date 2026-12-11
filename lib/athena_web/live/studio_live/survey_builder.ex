@@ -33,7 +33,14 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
   import AthenaWeb.BlockComponents, only: [tiptap_toolbar: 1]
 
   import AthenaWeb.SurveyComponents,
-    only: [question: 1, question_editor: 1, logic_editor: 1, logic_report: 1, prompt_text: 1]
+    only: [
+      question: 1,
+      question_editor: 1,
+      logic_editor: 1,
+      logic_report: 1,
+      prompt_text: 1,
+      survey_message: 1
+    ]
 
   alias Athena.Content
   alias Athena.Surveys
@@ -188,6 +195,10 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
             </div>
           </div>
         </.sticky_header>
+
+        <div class="mb-6">
+          <.survey_message_editor survey={@survey} field="welcome" label={gettext("Welcome")} />
+        </div>
 
         <%!-- A survey reaches students through a block in a course and
               nowhere else, so a published survey nobody has placed is a
@@ -360,6 +371,9 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
             {gettext("Page break")}
           </.button>
         </div>
+        <div class="mt-6">
+          <.survey_message_editor survey={@survey} field="thank_you" label={gettext("Thank you")} />
+        </div>
       </.page_container>
 
       <.preview_modal :if={@preview} preview={@preview} survey={@survey} />
@@ -411,6 +425,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
           class="min-w-0 flex-1 text-left"
         >
           <span class="flex items-baseline gap-1 font-medium">
+            <span class="shrink-0 text-xs font-mono text-base-content/50">{@question.code}</span>
             <span class="min-w-0 truncate">{prompt_preview(@question)}</span>
             <span :if={@question.required} class="shrink-0 text-error">*</span>
           </span>
@@ -545,6 +560,42 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
     """
   end
 
+  attr :survey, :map, required: true
+  attr :field, :string, required: true
+  attr :label, :string, required: true
+
+  defp survey_message_editor(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :content,
+        Map.get(assigns.survey, if(assigns.field == "welcome", do: :welcome, else: :thank_you))
+      )
+
+    ~H"""
+    <section id={"survey-#{@field}-card"}>
+      <h2 class="mb-4 text-xs font-bold uppercase tracking-wide text-base-content/50">{@label}</h2>
+      <div class="editor-wrapper group/tiptap relative outline-none" tabindex="-1">
+        <.tiptap_toolbar
+          mode={:edit}
+          block_id={"survey-#{@field}-#{@survey.id}"}
+          formatting_only={true}
+        />
+        <div
+          id={"survey-#{@field}-editor"}
+          phx-hook="TiptapEditor"
+          phx-update="ignore"
+          data-id={"survey-#{@field}-#{@survey.id}"}
+          data-on-change="update_survey_message"
+          data-content={Jason.encode!(@content || %{"type" => "doc", "content" => []})}
+          class="prose prose-sm min-h-24 max-w-none cursor-text rounded-sm border border-base-300 bg-base-100 p-3 text-base-content focus-within:border-primary [&_.ProseMirror]:min-h-16"
+        >
+        </div>
+      </div>
+    </section>
+    """
+  end
+
   attr :preview, :map, required: true
   attr :survey, :map, required: true
 
@@ -570,9 +621,29 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
           </button>
         </div>
 
+        <div
+          :if={!@preview.started?}
+          id="preview-welcome"
+          class="rounded-xl border border-base-300 bg-base-100 p-6"
+        >
+          <.survey_message
+            id="preview-welcome-content"
+            content={@survey.welcome}
+            fallback={gettext("Please take part in this survey. Your answers matter to us.")}
+          />
+          <.button id="preview-start" class="mt-5" variant="primary" phx-click="preview_start">
+            {gettext("Start survey")}
+          </.button>
+        </div>
+
         <div :if={@preview.finished?} id="preview-finished" class="py-8 text-center">
           <.icon name="hero-check-circle" class="mx-auto mb-3 size-12 text-success" />
           <p class="font-bold">{gettext("End of the survey")}</p>
+          <.survey_message
+            id="preview-thank-you-content"
+            content={@survey.thank_you}
+            fallback={gettext("Thank you for taking part in this survey.")}
+          />
           <p class="mt-1 text-sm text-base-content/60">
             {ngettext(
               "You answered %{count} question on this path.",
@@ -583,7 +654,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
           </p>
         </div>
 
-        <div :if={!@preview.finished? && @preview.current}>
+        <div :if={@preview.started? && !@preview.finished? && @preview.current}>
           <.question
             question={@preview.current}
             mode={:preview}
@@ -606,7 +677,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
             {gettext("Start over")}
           </.button>
           <.button
-            :if={!@preview.finished?}
+            :if={@preview.started? && !@preview.finished?}
             size="sm"
             variant="primary"
             phx-click="preview_next"
@@ -790,6 +861,23 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   def handle_event("update_prompt", %{"id" => id, "content" => content}, socket) do
     update_question(socket, id, %{"body" => content})
+  end
+
+  def handle_event("update_survey_message", %{"id" => id, "content" => content}, socket) do
+    field =
+      Enum.find(["welcome", "thank_you"], &(id == "survey-#{&1}-#{socket.assigns.survey.id}"))
+
+    with field when not is_nil(field) <- field,
+         {:ok, survey} <- Surveys.update_survey(socket.assigns.survey, %{field => content}) do
+      {:noreply, assign(socket, survey: survey)}
+    else
+      nil -> {:noreply, socket}
+      {:error, reason} -> {:noreply, report(socket, reason)}
+    end
+  end
+
+  def handle_event("update_question_code", %{"question_id" => id, "code" => code}, socket) do
+    update_question(socket, id, %{"code" => code})
   end
 
   def handle_event("update_help_text", %{"question_id" => id, "help_text" => text}, socket) do
@@ -1101,6 +1189,10 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
 
   def handle_event("restart_preview", _params, socket) do
     {:noreply, assign(socket, preview: fresh_preview(socket))}
+  end
+
+  def handle_event("preview_start", _params, socket) do
+    {:noreply, assign(socket, preview: %{socket.assigns.preview | started?: true})}
   end
 
   def handle_event("preview_answer", %{"question_id" => id} = params, socket) do
@@ -1496,6 +1588,7 @@ defmodule AthenaWeb.StudioLive.SurveyBuilder do
       current: Flow.first_question(flow),
       answers: %{},
       history: [],
+      started?: false,
       finished?: false
     }
   end

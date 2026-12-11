@@ -36,6 +36,26 @@ defmodule AthenaWeb.SurveyComponents do
 
   # -- respondent-facing ----------------------------------------------------
 
+  attr :id, :string, required: true
+  attr :content, :map, default: nil
+  attr :fallback, :string, required: true
+
+  def survey_message(assigns) do
+    ~H"""
+    <div
+      :if={prompt_text(@content) != ""}
+      id={@id}
+      phx-hook="TiptapEditor"
+      phx-update="ignore"
+      data-readonly="true"
+      data-content={Jason.encode!(@content)}
+      class="prose prose-sm max-w-none"
+    >
+    </div>
+    <p :if={prompt_text(@content) == ""} id={@id} class="text-sm text-base-content/70">{@fallback}</p>
+    """
+  end
+
   @doc """
   Renders a question for a respondent.
 
@@ -597,7 +617,32 @@ defmodule AthenaWeb.SurveyComponents do
   def question_editor(assigns) do
     ~H"""
     <div class="space-y-4">
+      <form
+        id={"question-code-#{@question.id}"}
+        phx-change="update_question_code"
+        phx-target={@target}
+      >
+        <input type="hidden" name="question_id" value={@question.id} />
+        <.input
+          type="text"
+          name="code"
+          value={@question.code}
+          label={gettext("Question code")}
+          phx-debounce="500"
+        />
+      </form>
       {render_config(assign(assigns, :config, @question.config))}
+
+      <form :if={@question.config["other_allowed"]} phx-change="update_config" phx-target={@target}>
+        <input type="hidden" name="question_id" value={@question.id} />
+        <.input
+          type="text"
+          name="config[other_code]"
+          value={@question.config["other_code"] || 99}
+          label={gettext("Other answer code")}
+          phx-debounce="500"
+        />
+      </form>
 
       <div class="flex flex-wrap items-center gap-4 border-t border-base-200 pt-4">
         <label class="flex cursor-pointer items-center gap-2 text-sm">
@@ -703,6 +748,20 @@ defmodule AthenaWeb.SurveyComponents do
     ~H"""
     <form phx-change="update_config" phx-target={@target} class="flex flex-wrap gap-3">
       <input type="hidden" name="question_id" value={@question.id} />
+      <.input
+        type="text"
+        name="config[yes_code]"
+        value={@config["yes_code"] || 1}
+        label={gettext("Positive answer code")}
+        phx-debounce="500"
+      />
+      <.input
+        type="text"
+        name="config[no_code]"
+        value={@config["no_code"] || 0}
+        label={gettext("Negative answer code")}
+        phx-debounce="500"
+      />
       <.input
         type="text"
         name="config[yes_label]"
@@ -964,7 +1023,25 @@ defmodule AthenaWeb.SurveyComponents do
 
     ~H"""
     <div class="space-y-2">
-      <div :for={entry <- @entries} class="flex items-center gap-2">
+      <div :for={entry <- @entries} class="flex items-end gap-3">
+        <form
+          id={"entry-code-#{@question.id}-#{entry["id"]}"}
+          phx-change="update_list_item"
+          phx-target={@target}
+          class="w-24 shrink-0"
+        >
+          <input type="hidden" name="question_id" value={@question.id} />
+          <input type="hidden" name="list_key" value={@list_key} />
+          <input type="hidden" name="item_id" value={entry["id"]} />
+          <input type="hidden" name="field" value="code" />
+          <.input
+            type="text"
+            name="text"
+            value={entry["code"]}
+            label={gettext("Code")}
+            phx-debounce="500"
+          />
+        </form>
         <form
           :for={{field, placeholder} <- @fields}
           phx-change="update_list_item"
@@ -975,13 +1052,12 @@ defmodule AthenaWeb.SurveyComponents do
           <input type="hidden" name="list_key" value={@list_key} />
           <input type="hidden" name="item_id" value={entry["id"]} />
           <input type="hidden" name="field" value={field} />
-          <input
+          <.input
             type="text"
             name="text"
             value={entry[field]}
-            placeholder={placeholder}
+            label={placeholder}
             phx-debounce="500"
-            class="input input-ghost w-full border-b border-base-300 px-0 text-sm focus:border-primary"
           />
         </form>
         <button

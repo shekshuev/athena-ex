@@ -94,6 +94,7 @@ defmodule Athena.Factory do
   """
   def survey_question_factory do
     %SurveyQuestion{
+      code: sequence(:survey_question_code, &"Q#{&1}"),
       survey: build(:survey),
       type: :scale,
       body: tiptap_doc("How clear was this topic?"),

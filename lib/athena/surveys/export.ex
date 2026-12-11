@@ -34,6 +34,7 @@ defmodule Athena.Surveys.Export do
   alias Athena.Repo
 
   alias Athena.Surveys.{
+    Codes,
     Prompt,
     QuestionTypes,
     Results,
@@ -52,7 +53,7 @@ defmodule Athena.Surveys.Export do
     responses = scoped_responses(survey_id, opts)
     labels = Results.respondent_labels(responses)
     answers = answers_by_response(survey_id, opts)
-    columns = wide_columns(questions)
+    columns = if opts[:coded], do: coded_columns(questions), else: wide_columns(questions)
 
     headers =
       ["respondent", "cohort", "status", "started_on", "completed_on"] ++
@@ -80,12 +81,11 @@ defmodule Athena.Surveys.Export do
   end
 
   @doc """
-  One row per answer: the tidy shape, with both the raw code and its label.
+  One row per answer: the tidy shape, with both the analysis code and its label.
 
   Both, because a code is what you recode and filter on and a label is what
-  makes a table readable - and because the ids in `value_code` are the same
-  ids the branching rules use, so a reader can follow a path through the
-  survey in the data.
+  makes a table readable. `value_choice_ids` separately retains the internal
+  ids used by branching; analysis codes never replace those stable keys.
   """
   @spec long(binary(), keyword()) :: %{headers: [String.t()], rows: [[term()]]}
   def long(survey_id, opts \\ []) do
@@ -97,7 +97,7 @@ defmodule Athena.Surveys.Export do
 
     headers = ~w(response_id respondent cohort status completed_on question_position question_id
                  question_type question_text row_key row_label value_code value_label
-                 value_numeric value_text skipped)
+                 value_numeric value_text skipped question_code row_code value_choice_ids)
 
     rows =
       survey_id
@@ -131,11 +131,14 @@ defmodule Athena.Surveys.Export do
       Prompt.to_text(question.body),
       answer.row_key,
       row_label(question, answer.row_key),
-      value_code(answer),
+      value_code(question, answer),
       answer_label(question, answer),
       answer.value_numeric,
       answer.value_text,
-      answer.skipped
+      answer.skipped,
+      Codes.question_code(question),
+      Map.get(Codes.entry_codes(question, "rows"), answer.row_key),
+      Enum.join(List.wrap(answer.value_choice_ids), ";")
     ]
   end
 
@@ -161,7 +164,72 @@ defmodule Athena.Surveys.Export do
     end)
   end
 
+  defp coded_columns(questions) do
+    Enum.flat_map(questions, &coded_question_columns/1)
+  end
+
+  defp coded_question_columns(question) do
+    code = Codes.question_code(question)
+
+    case question.type do
+      :multi_scale ->
+        Enum.map(Enum.sort_by(Codes.entry_codes(question, "rows"), &elem(&1, 1)), fn {id,
+                                                                                      entry_code} ->
+          %{question: question, row_key: id, header: "#{code}.#{entry_code}", coded: :value}
+        end)
+
+      type when type in [:multiple_choice, :ranking, :matching] ->
+        key = %{multiple_choice: "options", ranking: "items", matching: "pairs"}[type]
+        entries = Codes.entry_codes(question, key) |> Enum.sort_by(&elem(&1, 1))
+
+        columns =
+          Enum.map(entries, fn {id, entry_code} ->
+            %{
+              question: question,
+              row_key: "",
+              header: "#{code}.#{entry_code}",
+              coded: type,
+              entry_id: id
+            }
+          end)
+
+        if type == :multiple_choice and question.config["other_allowed"] do
+          columns ++
+            [
+              %{
+                question: question,
+                row_key: "",
+                header: "#{code}.#{question.config["other_code"] || 99}",
+                coded: type,
+                entry_id: "other"
+              }
+            ]
+        else
+          columns
+        end
+
+      _ ->
+        [%{question: question, row_key: "", header: code, coded: :value}]
+    end
+  end
+
   defp cell(_column, nil), do: nil
+  defp cell(%{coded: _}, %SurveyAnswer{skipped: true}), do: nil
+  defp cell(%{coded: :value, question: question}, answer), do: value_code(question, answer)
+
+  defp cell(%{coded: :multiple_choice, entry_id: id}, answer),
+    do: if(id in List.wrap(answer.value_choice_ids), do: 1, else: 0)
+
+  defp cell(%{coded: :ranking, entry_id: id}, answer) do
+    case Enum.find_index(List.wrap(answer.value_choice_ids), &(&1 == id)) do
+      nil -> nil
+      rank -> rank + 1
+    end
+  end
+
+  defp cell(%{coded: :matching, question: question, entry_id: id}, answer),
+    do: Map.get(Codes.entry_codes(question, "pairs"), get_in(answer.value, ["pairs", id]))
+
   defp cell(_column, %SurveyAnswer{skipped: true}), do: "(declined)"
   defp cell(column, answer), do: answer_label(column.question, answer)
 
@@ -233,14 +301,32 @@ defmodule Athena.Surveys.Export do
     end
   end
 
-  # The stored code rather than its label: ids are what a reader recodes and
-  # filters on, and they are the same ids the branching rules reference.
-  defp value_code(%SurveyAnswer{skipped: true}), do: nil
+  # Author-defined analysis codes, independent of the internal branching ids.
+  defp value_code(_question, %SurveyAnswer{skipped: true}), do: nil
 
-  defp value_code(answer) do
+  defp value_code(%{type: :open_text}, answer), do: answer.value_text
+
+  defp value_code(%{type: :matching} = question, answer) do
+    codes = Codes.entry_codes(question, "pairs")
+
+    (answer.value["pairs"] || %{})
+    |> Enum.map(fn {left, right} -> {Map.get(codes, left), Map.get(codes, right)} end)
+    |> Enum.sort()
+    |> Enum.map_join(";", fn {left, right} -> "#{left}=#{right}" end)
+  end
+
+  defp value_code(question, answer) do
+    codes =
+      if question.type == :dichotomous do
+        %{"yes" => question.config["yes_code"] || 1, "no" => question.config["no_code"] || 0}
+      else
+        key = if question.type == :ranking, do: "items", else: "options"
+        Map.put(Codes.entry_codes(question, key), "other", question.config["other_code"] || 99)
+      end
+
     case List.wrap(answer.value_choice_ids) do
       [] -> answer.value_numeric && format_number(answer.value_numeric)
-      ids -> Enum.join(ids, ";")
+      ids -> Enum.map_join(ids, ";", &Map.get(codes, &1, &1))
     end
   end
 

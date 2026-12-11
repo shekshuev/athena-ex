@@ -34,6 +34,75 @@ defmodule AthenaWeb.StudioLive.SurveyBuilderTest do
 
   defp builder(conn, survey), do: live(conn, ~p"/studio/surveys/#{survey.id}/builder")
 
+  describe "analysis codes and rich messages" do
+    test "preview starts with welcome and ends with thank you", ctx do
+      {:ok, _question} = Surveys.add_question(ctx.survey, :scale)
+
+      {:ok, _survey} =
+        Surveys.update_survey(ctx.survey, %{
+          "welcome" => tiptap_doc("Preview-welcome"),
+          "thank_you" => tiptap_doc("Preview-thanks")
+        })
+
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+      assert has_element?(view, "#survey-welcome-card")
+      assert has_element?(view, "#survey-thank_you-card")
+      refute has_element?(view, "#survey-messages summary")
+      view |> element("#start-preview") |> render_click()
+      assert has_element?(view, "#preview-welcome-content[data-content*='Preview-welcome']")
+      refute has_element?(view, "#preview-modal [id^=survey-question-]")
+      view |> element("#preview-start") |> render_click()
+      refute has_element?(view, "#preview-welcome")
+      assert has_element?(view, "#preview-modal [id^=survey-question-]")
+      view |> element("#preview-next") |> render_click()
+      assert has_element?(view, "#preview-thank-you-content[data-content*='Preview-thanks']")
+      view |> element("#preview-restart") |> render_click()
+      assert has_element?(view, "#preview-welcome-content")
+      refute has_element?(view, "#preview-thank-you-content")
+    end
+
+    test "question and option codes can be edited in their forms", ctx do
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+      view |> element("#add-single_choice") |> render_click()
+      [question] = Surveys.list_questions(ctx.survey.id)
+      view |> element("#question-code-#{question.id}") |> render_change(%{"code" => "ATTITUDE"})
+      assert Surveys.get_question(question.id).code == "ATTITUDE"
+      [option | _] = question.config["options"]
+
+      view
+      |> element("#entry-code-#{question.id}-#{option["id"]}")
+      |> render_change(%{"text" => "AGREE"})
+
+      assert hd(Surveys.get_question(question.id).config["options"])["code"] == "AGREE"
+    end
+
+    test "welcome and thank-you documents persist and reopen with formatting controls", ctx do
+      {:ok, view, _} = builder(ctx.conn, ctx.survey)
+
+      for field <- ["welcome", "thank_you"] do
+        content = tiptap_doc("Message-#{field}")
+        assert has_element?(view, "#survey-#{field}-editor[phx-hook=TiptapEditor]")
+
+        assert has_element?(
+                 view,
+                 "#tiptap-toolbar-edit-survey-#{field}-#{ctx.survey.id} [data-action=bold]"
+               )
+
+        render_hook(view, "update_survey_message", %{
+          "id" => "survey-#{field}-#{ctx.survey.id}",
+          "content" => content
+        })
+      end
+
+      saved = Surveys.get_survey(ctx.survey.id)
+      assert saved.welcome == tiptap_doc("Message-welcome")
+      assert saved.thank_you == tiptap_doc("Message-thank_you")
+      {:ok, reopened, _} = builder(ctx.conn, ctx.survey)
+      assert has_element?(reopened, "#survey-welcome-editor[data-content*='Message-welcome']")
+      assert has_element?(reopened, "#survey-thank_you-editor[data-content*='Message-thank_you']")
+    end
+  end
+
   describe "access" do
     test "a user without surveys.update is turned away", %{conn: conn, user: user} do
       {:ok, survey} = Surveys.create_survey(user, %{"title" => "Feedback"})

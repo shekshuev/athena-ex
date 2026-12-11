@@ -182,6 +182,8 @@ defmodule Athena.Surveys.Surveys do
     |> Survey.changeset(%{
       "title" => "#{survey.title} (copy)",
       "description" => survey.description,
+      "welcome" => survey.welcome,
+      "thank_you" => survey.thank_you,
       "owner_id" => user.id,
       "source_survey_id" => survey.id,
       "settings" => Map.from_struct(survey.settings || %{})
@@ -200,6 +202,7 @@ defmodule Athena.Surveys.Surveys do
       attrs = %{
         "survey_id" => copy.id,
         "position" => question.position,
+        "code" => question.code,
         "page" => question.page,
         "type" => question.type,
         "body" => question.body,

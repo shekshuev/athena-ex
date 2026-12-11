@@ -28,7 +28,7 @@ defmodule AthenaWeb.LearnLive.Player do
   alias Athena.Surveys.Flow
   alias AthenaWeb.LearnLive.EngagementSignals
 
-  import AthenaWeb.SurveyComponents, only: [question: 1]
+  import AthenaWeb.SurveyComponents, only: [question: 1, survey_message: 1]
   import AthenaWeb.BlockComponents
 
   @doc """
@@ -277,11 +277,41 @@ defmodule AthenaWeb.LearnLive.Player do
         <.icon name="hero-check-circle" class="size-6 shrink-0 text-success" />
         <div class="text-sm">
           <p class="font-bold">{gettext("Thank you, your answers are in.")}</p>
+          <.survey_message
+            id={"survey-thank-you-#{@block.id}"}
+            content={@state.survey.thank_you}
+            fallback={gettext("Thank you for taking part in this survey.")}
+          />
           <p class="mt-1 text-base-content/60">
             {gettext("Answers from your group are reported together, never one by one.")}
           </p>
         </div>
       </div>
+    </.survey_shell>
+    """
+  end
+
+  defp survey_block(%{state: %{entered?: false}} = assigns) do
+    ~H"""
+    <.survey_shell title={@block.content["title_override"] || @state.survey.title}>
+      <.survey_message
+        :if={is_nil(@state.response)}
+        id={"survey-welcome-#{@block.id}"}
+        content={@state.survey.welcome}
+        fallback={gettext("Please take part in this survey. Your answers matter to us.")}
+      />
+      <p :if={@state.response} class="text-sm text-base-content/70">
+        {gettext("You have an unfinished survey. Continue where you left off.")}
+      </p>
+      <.button
+        id={"survey-start-#{@block.id}"}
+        variant="primary"
+        class="mt-5"
+        phx-click="survey_start"
+        phx-value-block_id={@block.id}
+      >
+        {if @state.response, do: gettext("Continue survey"), else: gettext("Start survey")}
+      </.button>
     </.survey_shell>
     """
   end
@@ -464,7 +494,7 @@ defmodule AthenaWeb.LearnLive.Player do
   @doc false
   defp fetch_survey(socket, block_id) do
     case Map.get(socket.assigns.survey_state || %{}, block_id) do
-      %{status: :open} = state -> {:ok, state}
+      %{status: :open, entered?: true} = state -> {:ok, state}
       _ -> :error
     end
   end
@@ -475,7 +505,7 @@ defmodule AthenaWeb.LearnLive.Player do
   @doc false
   defp find_survey(socket, question_id) do
     Enum.find_value(socket.assigns.survey_state || %{}, :error, fn {block_id, state} ->
-      with %{status: :open, flow: flow} <- state,
+      with %{status: :open, entered?: true, flow: flow} <- state,
            %{} <- Flow.question(flow, question_id) do
         {:ok, block_id, state}
       else
@@ -604,6 +634,7 @@ defmodule AthenaWeb.LearnLive.Player do
           answers: response_answers(response),
           current: resume_point(flow, response),
           history: [],
+          entered?: false,
           status: survey_status(survey, response)
         }
     end
@@ -1171,6 +1202,15 @@ defmodule AthenaWeb.LearnLive.Player do
           # still sees what they typed.
           {:noreply, put_survey_state(socket, block_id, state)}
       end
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("survey_start", %{"block_id" => block_id}, socket) do
+    with %{status: :open} = state <- Map.get(socket.assigns.survey_state || %{}, block_id),
+         {:ok, state} <- ensure_response(state, socket) do
+      {:noreply, put_survey_state(socket, block_id, %{state | entered?: true})}
     else
       _ -> {:noreply, socket}
     end

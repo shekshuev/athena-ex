@@ -348,6 +348,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       })
 
       ctx.lv |> element("#start-preview") |> render_click()
+      ctx.lv |> element("#preview-start") |> render_click()
 
       render_change(ctx.lv, "preview_answer", %{
         "question_id" => ctx.gate.id,
@@ -451,6 +452,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
 
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
       assert preview_html(lv) =~ "Rate the pace"
       assert preview_html(lv) =~ "Nothing here is saved"
 
@@ -487,6 +489,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -520,6 +523,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -533,6 +537,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "an invalid answer is ignored rather than stored as nothing", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -547,6 +552,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "back retraces the path actually taken", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       refute has_element?(lv, "#preview-back")
 
@@ -559,6 +565,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "answers are remembered when stepping back", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -574,6 +581,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "reaching the end says so and counts the path", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       for _ <- 1..3, do: lv |> element("#preview-next") |> render_click()
 
@@ -583,6 +591,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "starting over clears the answers", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_change(lv, "preview_answer", %{
         "question_id" => ctx.q1.id,
@@ -591,6 +600,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       lv |> element("#preview-next") |> render_click()
       lv |> element("#preview-restart") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       assert preview_html(lv) =~ "Rate the pace"
       refute preview_html(lv) =~ ~r/value="4"[^>]*checked/
@@ -599,6 +609,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
     test "closing dismisses it", ctx do
       {:ok, lv, _html} = builder(ctx.conn, ctx.survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       lv |> element("#close-preview") |> render_click()
 
@@ -614,6 +625,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
 
       {:ok, lv, _html} = builder(conn, survey)
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
 
       render_hook(lv, "survey_rank", %{
         "questionId" => ranking.id,
@@ -670,6 +682,7 @@ defmodule AthenaWeb.StudioLive.SurveyLogicTest do
       # Reading is not editing: an author must be able to see what students
       # are being asked even when the structure is frozen.
       lv |> element("#start-preview") |> render_click()
+      lv |> element("#preview-start") |> render_click()
       assert preview_html(lv) =~ "Nothing here is saved"
     end
   end
